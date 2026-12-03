@@ -21,7 +21,8 @@ use Illuminate\Database\Eloquent\Model;
  * @property string|null $qr_code
  * @property bool $qr_verified
  * @property \Carbon\Carbon|null $qr_verified_at
- * @property string|null $delivery_otp
+ * @property string|null $delivery_otp Bcrypt hash, never the code itself
+ * @property \Carbon\Carbon|null $delivery_otp_expires_at
  * @property bool $delivery_verified
  * @property \Carbon\Carbon|null $delivery_verified_at
  * @property \Carbon\Carbon $created_at
@@ -51,8 +52,18 @@ class Order extends Model
         'qr_verified',
         'qr_verified_at',
         'delivery_otp',
+        'delivery_otp_expires_at',
         'delivery_verified',
         'delivery_verified_at',
+    ];
+
+    /**
+     * The OTP is a hash, but it is still a delivery credential and several
+     * endpoints return whole orders as JSON — keep it out of every array and
+     * JSON representation.
+     */
+    protected $hidden = [
+        'delivery_otp',
     ];
 
     protected $casts = [
@@ -68,6 +79,7 @@ class Order extends Model
         'qr_verified_at' => 'datetime',
         'delivery_verified' => 'boolean',
         'delivery_verified_at' => 'datetime',
+        'delivery_otp_expires_at' => 'datetime',
         'created_at' => 'datetime',
         'updated_at' => 'datetime',
     ];
@@ -79,11 +91,14 @@ class Order extends Model
     {
         return \Illuminate\Database\Eloquent\Casts\Attribute::make(
             get: function ($value) {
-                if (!$value) return null;
+                if (! $value) {
+                    return null;
+                }
                 $carbon = \Carbon\Carbon::parse($value);
                 if (auth()->check() && auth()->user()->timezone) {
                     return $carbon->timezone(auth()->user()->timezone);
                 }
+
                 return $carbon;
             }
         );
@@ -96,11 +111,14 @@ class Order extends Model
     {
         return \Illuminate\Database\Eloquent\Casts\Attribute::make(
             get: function ($value) {
-                if (!$value) return null;
+                if (! $value) {
+                    return null;
+                }
                 $carbon = \Carbon\Carbon::parse($value);
                 if (auth()->check() && auth()->user()->timezone) {
                     return $carbon->timezone(auth()->user()->timezone);
                 }
+
                 return $carbon;
             }
         );
@@ -113,11 +131,14 @@ class Order extends Model
     {
         return \Illuminate\Database\Eloquent\Casts\Attribute::make(
             get: function ($value) {
-                if (!$value) return null;
+                if (! $value) {
+                    return null;
+                }
                 $carbon = \Carbon\Carbon::parse($value);
                 if (auth()->check() && auth()->user()->timezone) {
                     return $carbon->timezone(auth()->user()->timezone);
                 }
+
                 return $carbon;
             }
         );
@@ -130,16 +151,18 @@ class Order extends Model
     {
         return \Illuminate\Database\Eloquent\Casts\Attribute::make(
             get: function ($value) {
-                if (!$value) return null;
+                if (! $value) {
+                    return null;
+                }
                 $carbon = \Carbon\Carbon::parse($value);
                 if (auth()->check() && auth()->user()->timezone) {
                     return $carbon->timezone(auth()->user()->timezone);
                 }
+
                 return $carbon;
             }
         );
     }
-
 
     /**
      * Relationship: Order belongs to Shop
@@ -171,5 +194,42 @@ class Order extends Model
     public function logs()
     {
         return $this->hasMany(OrderLog::class);
+    }
+
+    /**
+     * Relationship: the point movements caused by this order — the spend, and
+     * a refund if it was cancelled.
+     */
+    public function pointTransactions()
+    {
+        return $this->hasMany(PointTransaction::class);
+    }
+
+    /**
+     * An OTP with no deadline is treated as expired: every code minted since
+     * the hardening migration carries one.
+     */
+    public function otpHasExpired(): bool
+    {
+        return $this->delivery_otp_expires_at === null
+            || now()->greaterThan($this->delivery_otp_expires_at);
+    }
+
+    public function isOpen(): bool
+    {
+        return in_array($this->status, ['available', 'pending', 'in_transit'], true);
+    }
+
+    /**
+     * Minutes this order has been sitting in its current status, used by the
+     * stuck-order list.
+     */
+    public function minutesInStatus(): int
+    {
+        $since = $this->logs()->where('status', $this->status)->latest()->value('created_at')
+            ?? $this->getRawOriginal('updated_at')
+            ?? $this->getRawOriginal('created_at');
+
+        return (int) \Carbon\Carbon::parse($since)->diffInMinutes(now());
     }
 }

@@ -37,7 +37,7 @@ class OrderAccepted implements ShouldBroadcast
             'status' => $this->order->status,
             'delivery_id' => $this->order->delivery_id,
             'shop_id' => $this->order->shop_id,
-            'message' => 'Order #' . $this->order->id . ' has been accepted',
+            'message' => 'Order #'.$this->order->id.' has been accepted',
         ];
     }
 }

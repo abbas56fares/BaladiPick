@@ -5,8 +5,11 @@ namespace App\Http\Controllers;
 use App\Events\OrderCancelled;
 use App\Models\Order;
 use App\Models\OrderLog;
+use App\Models\PointTransaction;
 use App\Models\Shop;
 use App\Services\DeliveryCostCalculator;
+use App\Services\InsufficientPointsException;
+use App\Services\PointsService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -14,14 +17,16 @@ use Illuminate\Support\Facades\Hash;
 
 class ShopController extends Controller
 {
+    public function __construct(private readonly PointsService $points) {}
+
     /**
      * Show shop dashboard
      */
     public function dashboard()
     {
         $shop = Auth::user()->shop;
-        
-        if (!$shop) {
+
+        if (! $shop) {
             return redirect()->route('shop.profile')->with('error', 'Please complete your shop profile first.');
         }
 
@@ -29,7 +34,7 @@ class ShopController extends Controller
         $deliveredOrders = $shop->orders()->where('status', 'delivered')->count();
         $pendingOrders = $shop->orders()->whereIn('status', ['available', 'pending', 'in_transit'])->count();
         $cancelledOrders = $shop->orders()->where('status', 'cancelled')->count();
-        
+
         $totalEarnings = $shop->orders()
             ->where('status', 'delivered')
             ->sum('profit');
@@ -40,6 +45,12 @@ class ShopController extends Controller
             ->take(10)
             ->get();
 
+        $pointsSpent = abs((int) $shop->pointTransactions()
+            ->where('reason', PointTransaction::REASON_SPEND)
+            ->sum('points'));
+
+        $recentPointTransactions = $shop->pointTransactions()->take(5)->get();
+
         return view('shop.dashboard', compact(
             'shop',
             'totalOrders',
@@ -47,8 +58,33 @@ class ShopController extends Controller
             'pendingOrders',
             'cancelledOrders',
             'totalEarnings',
-            'recentOrders'
+            'recentOrders',
+            'pointsSpent',
+            'recentPointTransactions'
         ));
+    }
+
+    /**
+     * The shop's own point ledger — what they bought, what each order cost,
+     * and what is left. A prepaid model is only acceptable if the shop can see
+     * exactly where their credit went.
+     */
+    public function points()
+    {
+        $shop = Auth::user()->shop;
+
+        if (! $shop) {
+            return redirect()->route('shop.profile')->with('error', 'Please complete your shop profile first.');
+        }
+
+        return view('shop.points', [
+            'shop' => $shop,
+            'transactions' => $shop->pointTransactions()->with('order')->paginate(25),
+            'pointsBought' => (int) $shop->pointTransactions()->where('points', '>', 0)->sum('points'),
+            'pointsSpent' => abs((int) $shop->pointTransactions()->where('points', '<', 0)->sum('points')),
+            'pointPrice' => (float) \App\Models\Setting::get('point_price_usd', 1.00),
+            'lowBalanceThreshold' => (int) \App\Models\Setting::get('low_balance_threshold', 20),
+        ]);
     }
 
     /**
@@ -57,6 +93,7 @@ class ShopController extends Controller
     public function profile()
     {
         $shop = Auth::user()->shop;
+
         return view('shop.profile', compact('shop'));
     }
 
@@ -98,13 +135,18 @@ class ShopController extends Controller
     {
         $user = Auth::user();
         $shop = $user->shop;
-        
-        if (!$user->verified) {
+
+        if (! $user->verified) {
             return redirect()->route('shop.dashboard')->with('error', 'Your account is not verified yet. Please wait for admin approval. (Will be verified within 2 days)');
         }
-        
-        if (!$shop || !$shop->latitude || !$shop->longitude) {
+
+        if (! $shop || ! $shop->hasLocation()) {
             return redirect()->route('shop.profile')->with('error', 'Please set your shop location first.');
+        }
+
+        if (! $shop->canAfford(1)) {
+            return redirect()->route('shop.dashboard')
+                ->with('error', 'Your point balance is empty. Top up before creating an order.');
         }
 
         return view('shop.create-order', compact('shop'));
@@ -117,13 +159,13 @@ class ShopController extends Controller
     {
         $user = Auth::user();
 
-        if (!$user->verified) {
+        if (! $user->verified) {
             return back()->with('error', 'Your account is not verified yet. Please wait for admin approval. (Will be verified within 2 days)');
         }
 
         $shop = $user->shop;
 
-        if (!$shop || !$shop->latitude || !$shop->longitude) {
+        if (! $shop || ! $shop->latitude || ! $shop->longitude) {
             return back()->with('error', 'Please set your shop location first.');
         }
 
@@ -138,7 +180,7 @@ class ShopController extends Controller
         ]);
 
         // Calculate distance and delivery cost
-        $calculator = new DeliveryCostCalculator();
+        $calculator = new DeliveryCostCalculator;
         $distance = $calculator->calculateDistance(
             $shop->latitude,
             $shop->longitude,
@@ -147,18 +189,33 @@ class ShopController extends Controller
         );
 
         // Check if distance is within range for selected vehicle type
-        if (!$calculator->isWithinRange($validated['vehicle_type'], $distance)) {
+        if (! $calculator->isWithinRange($validated['vehicle_type'], $distance)) {
             $maxDistance = $calculator->getMaxDistance($validated['vehicle_type']);
+
             return back()->withInput()->with('error', "Distance ({$distance} km) exceeds maximum range for {$validated['vehicle_type']} ({$maxDistance} km).");
         }
 
         $deliveryCost = $calculator->calculate($validated['vehicle_type'], $distance);
-        
+        $pointCost = PointsService::costOf($deliveryCost);
+
+        // Fail before writing anything if the balance cannot cover the fee.
+        // The authoritative check is inside PointsService under a row lock;
+        // this one exists so the shop gets the numbers in the message.
+        if (! $shop->canAfford($pointCost)) {
+            return back()->withInput()->with('error', sprintf(
+                'This delivery costs %d point%s and you have %d. Top up %d more to create it.',
+                $pointCost,
+                $pointCost === 1 ? '' : 's',
+                $shop->point_balance,
+                $pointCost - $shop->point_balance
+            ));
+        }
+
         // Shop profit equals the order value
         $shopProfit = $validated['order_price'];
 
         DB::beginTransaction();
-        
+
         try {
             $order = Order::create([
                 'shop_id' => $shop->id,
@@ -177,6 +234,10 @@ class ShopController extends Controller
                 'status' => 'available',
             ]);
 
+            // Debit the delivery fee. Same transaction as the order, so an
+            // order never exists without its charge and vice versa.
+            $this->points->spend($shop, $pointCost, $order, $user);
+
             // Log order creation
             OrderLog::create([
                 'order_id' => $order->id,
@@ -187,10 +248,23 @@ class ShopController extends Controller
 
             DB::commit();
 
-            return redirect()->route('shop.orders')->with('success', "Order created successfully. Distance: {$distance} km, Delivery cost: \${$deliveryCost}. Your earnings: \${$shopProfit}");
+            return redirect()->route('shop.orders')->with('success', sprintf(
+                'Order created. %s km, delivery fee $%s, %d point%s used — %d left.',
+                $distance,
+                $deliveryCost,
+                $pointCost,
+                $pointCost === 1 ? '' : 's',
+                $shop->point_balance
+            ));
+        } catch (InsufficientPointsException $e) {
+            DB::rollBack();
+
+            return back()->withInput()->with('error', $e->getMessage().' Top up to create this order.');
         } catch (\Exception $e) {
             DB::rollBack();
-            return back()->with('error', 'Failed to create order: ' . $e->getMessage());
+            report($e);
+
+            return back()->withInput()->with('error', 'The order could not be created. Nothing was charged.');
         }
     }
 
@@ -200,8 +274,8 @@ class ShopController extends Controller
     public function orders()
     {
         $shop = Auth::user()->shop;
-        
-        if (!$shop) {
+
+        if (! $shop) {
             return redirect()->route('shop.profile')->with('error', 'Please complete your shop profile first.');
         }
 
@@ -264,7 +338,7 @@ class ShopController extends Controller
         ]);
 
         // Recalculate distance and delivery cost
-        $calculator = new DeliveryCostCalculator();
+        $calculator = new DeliveryCostCalculator;
         $distance = $calculator->calculateDistance(
             $shop->latitude,
             $shop->longitude,
@@ -273,13 +347,29 @@ class ShopController extends Controller
         );
 
         // Check if distance is within range for selected vehicle type
-        if (!$calculator->isWithinRange($validated['vehicle_type'], $distance)) {
+        if (! $calculator->isWithinRange($validated['vehicle_type'], $distance)) {
             $maxDistance = $calculator->getMaxDistance($validated['vehicle_type']);
+
             return back()->withInput()->with('error', "Distance ({$distance} km) exceeds maximum range for {$validated['vehicle_type']} ({$maxDistance} km).");
         }
 
         $deliveryCost = $calculator->calculate($validated['vehicle_type'], $distance);
-        
+
+        // Editing an order can move the delivery fee, so the charge has to move
+        // with it — the difference only, never a fresh full charge.
+        $previousPointCost = PointsService::costOf((float) $order->delivery_cost);
+        $pointCost = PointsService::costOf($deliveryCost);
+        $pointDelta = $pointCost - $previousPointCost;
+
+        if ($pointDelta > 0 && ! $shop->canAfford($pointDelta)) {
+            return back()->withInput()->with('error', sprintf(
+                'This change costs %d more point%s and you have %d. Top up before saving it.',
+                $pointDelta,
+                $pointDelta === 1 ? '' : 's',
+                $shop->point_balance
+            ));
+        }
+
         // Shop profit equals the order value
         $shopProfit = $validated['order_price'];
 
@@ -301,6 +391,12 @@ class ShopController extends Controller
                 'profit' => $shopProfit,
             ]);
 
+            if ($pointDelta > 0) {
+                $this->points->spend($shop, $pointDelta, $order, Auth::user());
+            } elseif ($pointDelta < 0) {
+                $this->points->refund($shop, abs($pointDelta), $order, Auth::user(), 'Delivery fee reduced on order #'.$order->id);
+            }
+
             OrderLog::create([
                 'order_id' => $order->id,
                 'changed_by' => Auth::id(),
@@ -310,11 +406,29 @@ class ShopController extends Controller
 
             DB::commit();
 
-            return redirect()->route('shop.orders.show', $order->id)
-                ->with('success', "Order updated successfully. Distance: {$distance} km, Delivery cost: \${$deliveryCost}. Your earnings: \${$shopProfit}");
+            $pointNote = match (true) {
+                $pointDelta > 0 => sprintf(' %d more point%s used.', $pointDelta, $pointDelta === 1 ? '' : 's'),
+                $pointDelta < 0 => sprintf(' %d point%s returned.', abs($pointDelta), abs($pointDelta) === 1 ? '' : 's'),
+                default => '',
+            };
+
+            return redirect()->route('shop.orders.show', $order->id)->with('success', sprintf(
+                'Order updated. %s km, delivery fee $%s.%s %d point%s left.',
+                $distance,
+                $deliveryCost,
+                $pointNote,
+                $shop->point_balance,
+                $shop->point_balance === 1 ? '' : 's'
+            ));
+        } catch (InsufficientPointsException $e) {
+            DB::rollBack();
+
+            return back()->withInput()->with('error', $e->getMessage());
         } catch (\Exception $e) {
             DB::rollBack();
-            return back()->with('error', 'Failed to update order: ' . $e->getMessage());
+            report($e);
+
+            return back()->withInput()->with('error', 'The order could not be updated. Nothing was charged.');
         }
     }
 
@@ -324,30 +438,41 @@ class ShopController extends Controller
     public function cancelOrder($id)
     {
         $shop = Auth::user()->shop;
-        
+
         DB::beginTransaction();
-        
+
         try {
             // Lock the order row to prevent race conditions
             $order = $shop->orders()->where('id', $id)->lockForUpdate()->first();
-            
-            if (!$order) {
+
+            if (! $order) {
                 DB::rollBack();
+
                 return back()->with('error', 'Order not found.');
             }
 
             if (in_array($order->status, ['delivered', 'cancelled'])) {
                 DB::rollBack();
+
                 return back()->with('error', 'Cannot cancel this order.');
             }
-            
+
             // Check if order was just accepted by delivery
             if ($order->status === 'in_transit') {
                 DB::rollBack();
+
                 return back()->with('error', 'Cannot cancel - order is already in transit.');
             }
 
             $order->update(['status' => 'cancelled']);
+
+            // The delivery never happened, so the fee goes back. refundableFor
+            // nets off anything already returned, so this cannot pay out twice.
+            $refund = $this->points->refundableFor($order);
+
+            if ($refund > 0) {
+                $this->points->refund($shop, $refund, $order, Auth::user(), 'Order #'.$order->id.' cancelled by shop');
+            }
 
             OrderLog::create([
                 'order_id' => $order->id,
@@ -361,9 +486,12 @@ class ShopController extends Controller
             // Broadcast event to all connected clients
             broadcast(new OrderCancelled($order));
 
-            return back()->with('success', 'Order cancelled successfully.');
+            return back()->with('success', $refund > 0
+                ? sprintf('Order cancelled and %d point%s returned.', $refund, $refund === 1 ? '' : 's')
+                : 'Order cancelled.');
         } catch (\Exception $e) {
             DB::rollBack();
+
             return back()->with('error', 'Failed to cancel order.');
         }
     }
@@ -389,17 +517,18 @@ class ShopController extends Controller
         }
 
         DB::beginTransaction();
-        
+
         try {
-            // Generate OTP for delivery
-            $otp = str_pad(rand(0, 999999), 6, '0', STR_PAD_LEFT);
-            
             $order->update([
                 'qr_verified' => true,
                 'qr_verified_at' => now(),
-                'delivery_otp' => $otp,
                 'status' => 'in_transit',
             ]);
+
+            // Only the hash is stored. The plain code is shown to the shop once,
+            // here, because the shop is what passes it to the client — there is
+            // no SMS path yet.
+            $otp = DeliveryController::mintOtp($order);
 
             OrderLog::create([
                 'order_id' => $order->id,
@@ -413,11 +542,10 @@ class ShopController extends Controller
             // Broadcast order verification event to notify delivery and other clients
             broadcast(new \App\Events\OrderVerified($order));
 
-            // Here you would send SMS to client with OTP
-            // For now, we just display it in a message
-            return back()->with('success', 'Pickup confirmed! OTP sent to client at ' . $order->client_phone);
+            return back()->with('success', 'Pickup confirmed. Give the client this delivery code: '.$otp.' — it is not shown again.');
         } catch (\Exception $e) {
             DB::rollBack();
+
             return back()->with('error', 'Failed to verify pickup.');
         }
     }
@@ -428,7 +556,7 @@ class ShopController extends Controller
     public function verifyPickupApi(Request $request)
     {
         $shop = Auth::user()->shop;
-        
+
         $request->validate([
             'order_id' => 'required|integer',
             'qr_code' => 'required|string',
@@ -436,39 +564,37 @@ class ShopController extends Controller
 
         $order = $shop->orders()->find($request->order_id);
 
-        if (!$order) {
+        if (! $order) {
             return response()->json([
                 'success' => false,
-                'message' => 'Order not found.'
+                'message' => 'Order not found.',
             ], 404);
         }
 
         if ($order->status !== 'pending') {
             return response()->json([
                 'success' => false,
-                'message' => 'Order is not in pending status.'
+                'message' => 'Order is not in pending status.',
             ], 400);
         }
 
         if ($request->qr_code !== $order->qr_code) {
             return response()->json([
                 'success' => false,
-                'message' => 'Invalid QR code.'
+                'message' => 'Invalid QR code.',
             ], 400);
         }
 
         DB::beginTransaction();
-        
+
         try {
-            // Generate OTP for delivery
-            $otp = str_pad(rand(0, 999999), 6, '0', STR_PAD_LEFT);
-            
             $order->update([
                 'qr_verified' => true,
                 'qr_verified_at' => now(),
-                'delivery_otp' => $otp,
                 'status' => 'in_transit',
             ]);
+
+            $otp = DeliveryController::mintOtp($order);
 
             OrderLog::create([
                 'order_id' => $order->id,
@@ -484,14 +610,17 @@ class ShopController extends Controller
 
             return response()->json([
                 'success' => true,
-                'message' => 'Pickup confirmed! OTP: ' . $otp,
-                'order_id' => $order->id
+                'message' => 'Pickup confirmed. Delivery code for the client: '.$otp,
+                'otp' => $otp,
+                'order_id' => $order->id,
             ]);
         } catch (\Exception $e) {
             DB::rollBack();
+            report($e);
+
             return response()->json([
                 'success' => false,
-                'message' => 'Failed to verify pickup: ' . $e->getMessage()
+                'message' => 'Pickup could not be confirmed.',
             ], 500);
         }
     }
@@ -502,6 +631,7 @@ class ShopController extends Controller
     public function ordersMap()
     {
         $shop = Auth::user()->shop;
+
         return view('shop.orders-map', compact('shop'));
     }
 
@@ -511,7 +641,7 @@ class ShopController extends Controller
     public function ordersMapData()
     {
         $shop = Auth::user()->shop;
-        
+
         $orders = Order::where('shop_id', $shop->id)
             ->whereIn('status', ['available', 'pending', 'in_transit'])
             ->select('id', 'shop_id', 'client_lat', 'client_lng', 'client_name', 'client_phone', 'vehicle_type', 'profit', 'status', 'created_at')
@@ -556,7 +686,7 @@ class ShopController extends Controller
         $user = Auth::user();
 
         // Check if current password is correct
-        if (!Hash::check($validated['current_password'], $user->password)) {
+        if (! Hash::check($validated['current_password'], $user->password)) {
             return back()->withErrors(['current_password' => 'The current password is incorrect.']);
         }
 

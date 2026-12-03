@@ -3,175 +3,147 @@
 @section('title', 'Register')
 
 @section('content')
-<div class="row justify-content-center">
-    <div class="col-md-6">
-        <div class="card">
-            <div class="card-header">
-                <h4>Register for BaladiPick</h4>
+@php
+    // Grouped rather than every zone PHP knows: the list is for people in this
+    // region, with a handful of others and UTC as the fallback.
+    $timezones = [
+        'Middle East' => [
+            'Asia/Beirut' => 'Lebanon (UTC+2/+3)',
+            'Asia/Amman' => 'Jordan (UTC+2/+3)',
+            'Asia/Baghdad' => 'Iraq (UTC+3)',
+            'Asia/Dubai' => 'UAE (UTC+4)',
+        ],
+        'Africa' => [
+            'Africa/Cairo' => 'Egypt (UTC+2)',
+            'Africa/Lagos' => 'Nigeria (UTC+1)',
+            'Africa/Nairobi' => 'Kenya (UTC+3)',
+        ],
+        'Europe' => [
+            'Europe/London' => 'United Kingdom',
+            'Europe/Paris' => 'France',
+            'Europe/Berlin' => 'Germany',
+            'Europe/Istanbul' => 'Turkey',
+        ],
+        'Americas' => [
+            'America/New_York' => 'USA — East',
+            'America/Chicago' => 'USA — Central',
+            'America/Los_Angeles' => 'USA — West',
+            'America/Toronto' => 'Canada',
+        ],
+        'Elsewhere' => [
+            'Asia/Kolkata' => 'India',
+            'Australia/Sydney' => 'Australia — Sydney',
+            'UTC' => 'UTC',
+        ],
+    ];
+@endphp
+
+<div class="mx-auto w-full max-w-2xl flex flex-col gap-4">
+    <x-ui.page-header title="Register" sub="Shops and drivers register here. The operator verifies your account before you can trade." />
+
+    <form action="{{ route('register') }}" method="POST" enctype="multipart/form-data" class="flex flex-col gap-4">
+        @csrf
+
+        <x-ui.panel title="About you">
+            <div class="grid gap-4 sm:grid-cols-2">
+                <x-ui.field label="Your name" name="name" required class="sm:col-span-2">
+                    <x-ui.input name="name" value="{{ old('name') }}" required autofocus autocomplete="name" />
+                </x-ui.field>
+
+                <x-ui.field label="Email" name="email" required>
+                    <x-ui.input type="email" name="email" value="{{ old('email') }}" required autocomplete="email" />
+                </x-ui.field>
+
+                <x-ui.field label="Phone" name="phone" required hint="Include the country code.">
+                    <x-ui.input name="phone" value="{{ old('phone') }}" required autocomplete="tel"
+                                placeholder="+961 1 234567" />
+                </x-ui.field>
+
+                <x-ui.field label="Your timezone" name="timezone" required
+                            hint="Order and cooldown times are shown in this zone." class="sm:col-span-2">
+                    <x-ui.select name="timezone" required>
+                        <option value="">Choose a timezone…</option>
+                        @foreach ($timezones as $group => $zones)
+                            <optgroup label="{{ $group }}">
+                                @foreach ($zones as $value => $label)
+                                    <option value="{{ $value }}" @selected(old('timezone') === $value)>{{ $label }}</option>
+                                @endforeach
+                            </optgroup>
+                        @endforeach
+                    </x-ui.select>
+                </x-ui.field>
             </div>
-            <div class="card-body">
-                <form action="{{ route('register') }}" method="POST" enctype="multipart/form-data">
-                    @csrf
-                    
-                    <div class="mb-3">
-                        <label for="name" class="form-label">Name</label>
-                        <input type="text" class="form-control @error('name') is-invalid @enderror" 
-                               id="name" name="name" value="{{ old('name') }}" required>
-                        @error('name')
-                            <div class="invalid-feedback">{{ $message }}</div>
-                        @enderror
-                    </div>
+        </x-ui.panel>
 
-                    <div class="mb-3">
-                        <label for="email" class="form-label">Email</label>
-                        <input type="email" class="form-control @error('email') is-invalid @enderror" 
-                               id="email" name="email" value="{{ old('email') }}" required>
-                        @error('email')
-                            <div class="invalid-feedback">{{ $message }}</div>
-                        @enderror
-                    </div>
+        <x-ui.panel title="What you are registering as">
+            <div class="grid gap-4 sm:grid-cols-2">
+                <x-ui.field label="Account type" name="role" required>
+                    <x-ui.select name="role" required data-role-select>
+                        <option value="">Choose one…</option>
+                        <option value="shop" @selected(old('role') === 'shop')>A shop sending deliveries</option>
+                        <option value="delivery" @selected(old('role') === 'delivery')>A driver making deliveries</option>
+                    </x-ui.select>
+                </x-ui.field>
 
-                    <div class="mb-3">
-                        <label for="phone" class="form-label">Phone</label>
-                        <input type="text" class="form-control @error('phone') is-invalid @enderror" 
-                               id="phone" name="phone" value="{{ old('phone') }}" required>
-                        @error('phone')
-                            <div class="invalid-feedback">{{ $message }}</div>
-                        @enderror
-                    </div>
-
-                    <div class="mb-3">
-                        <label for="timezone" class="form-label">Your Timezone</label>
-                        <select class="form-select @error('timezone') is-invalid @enderror" 
-                                id="timezone" name="timezone" required>
-                            <option value="">Select your timezone...</option>
-                            <optgroup label="Asia">
-                                <option value="Asia/Amman" {{ old('timezone') == 'Asia/Amman' ? 'selected' : '' }}>Jordan (UTC+2/+3)</option>
-                                <option value="Asia/Beirut" {{ old('timezone') == 'Asia/Beirut' ? 'selected' : '' }}>Lebanon (UTC+2/+3)</option>
-                                <option value="Asia/Baghdad" {{ old('timezone') == 'Asia/Baghdad' ? 'selected' : '' }}>Iraq (UTC+3)</option>
-                                <option value="Asia/Dubai" {{ old('timezone') == 'Asia/Dubai' ? 'selected' : '' }}>UAE (UTC+4)</option>
-                                <option value="Asia/Kolkata" {{ old('timezone') == 'Asia/Kolkata' ? 'selected' : '' }}>India (UTC+5:30)</option>
-                                <option value="Asia/Bangkok" {{ old('timezone') == 'Asia/Bangkok' ? 'selected' : '' }}>Thailand (UTC+7)</option>
-                                <option value="Asia/Shanghai" {{ old('timezone') == 'Asia/Shanghai' ? 'selected' : '' }}>China (UTC+8)</option>
-                                <option value="Asia/Tokyo" {{ old('timezone') == 'Asia/Tokyo' ? 'selected' : '' }}>Japan (UTC+9)</option>
-                            </optgroup>
-                            <optgroup label="Africa">
-                                <option value="Africa/Cairo" {{ old('timezone') == 'Africa/Cairo' ? 'selected' : '' }}>Egypt (UTC+2)</option>
-                                <option value="Africa/Johannesburg" {{ old('timezone') == 'Africa/Johannesburg' ? 'selected' : '' }}>South Africa (UTC+2)</option>
-                                <option value="Africa/Lagos" {{ old('timezone') == 'Africa/Lagos' ? 'selected' : '' }}>Nigeria (UTC+1)</option>
-                                <option value="Africa/Nairobi" {{ old('timezone') == 'Africa/Nairobi' ? 'selected' : '' }}>Kenya (UTC+3)</option>
-                            </optgroup>
-                            <optgroup label="Europe">
-                                <option value="Europe/London" {{ old('timezone') == 'Europe/London' ? 'selected' : '' }}>UK (UTC+0/+1)</option>
-                                <option value="Europe/Paris" {{ old('timezone') == 'Europe/Paris' ? 'selected' : '' }}>France (UTC+1/+2)</option>
-                                <option value="Europe/Berlin" {{ old('timezone') == 'Europe/Berlin' ? 'selected' : '' }}>Germany (UTC+1/+2)</option>
-                                <option value="Europe/Istanbul" {{ old('timezone') == 'Europe/Istanbul' ? 'selected' : '' }}>Turkey (UTC+3)</option>
-                                <option value="Europe/Moscow" {{ old('timezone') == 'Europe/Moscow' ? 'selected' : '' }}>Russia (UTC+3)</option>
-                            </optgroup>
-                            <optgroup label="Americas">
-                                <option value="America/New_York" {{ old('timezone') == 'America/New_York' ? 'selected' : '' }}>USA East (UTC-5/-4)</option>
-                                <option value="America/Chicago" {{ old('timezone') == 'America/Chicago' ? 'selected' : '' }}>USA Central (UTC-6/-5)</option>
-                                <option value="America/Denver" {{ old('timezone') == 'America/Denver' ? 'selected' : '' }}>USA Mountain (UTC-7/-6)</option>
-                                <option value="America/Los_Angeles" {{ old('timezone') == 'America/Los_Angeles' ? 'selected' : '' }}>USA West (UTC-8/-7)</option>
-                                <option value="America/Toronto" {{ old('timezone') == 'America/Toronto' ? 'selected' : '' }}>Canada (UTC-5/-4)</option>
-                                <option value="America/Mexico_City" {{ old('timezone') == 'America/Mexico_City' ? 'selected' : '' }}>Mexico (UTC-6/-5)</option>
-                            </optgroup>
-                            <optgroup label="Oceania">
-                                <option value="Australia/Sydney" {{ old('timezone') == 'Australia/Sydney' ? 'selected' : '' }}>Australia Sydney (UTC+10/+11)</option>
-                                <option value="Australia/Melbourne" {{ old('timezone') == 'Australia/Melbourne' ? 'selected' : '' }}>Australia Melbourne (UTC+10/+11)</option>
-                                <option value="Pacific/Auckland" {{ old('timezone') == 'Pacific/Auckland' ? 'selected' : '' }}>New Zealand (UTC+12/+13)</option>
-                            </optgroup>
-                            <optgroup label="UTC">
-                                <option value="UTC" {{ old('timezone') == 'UTC' ? 'selected' : '' }}>UTC (UTC+0)</option>
-                            </optgroup>
-                        </select>
-                        @error('timezone')
-                            <div class="invalid-feedback">{{ $message }}</div>
-                        @enderror
-                    </div>
-
-                    <div class="mb-3">
-                        <label for="role" class="form-label">I want to register as</label>
-                        <select class="form-select @error('role') is-invalid @enderror" 
-                                id="role" name="role" required>
-                            <option value="">Select role...</option>
-                            <option value="shop" {{ old('role') == 'shop' ? 'selected' : '' }}>Shop Owner</option>
-                            <option value="delivery" {{ old('role') == 'delivery' ? 'selected' : '' }}>Delivery Driver</option>
-                        </select>
-                        @error('role')
-                            <div class="invalid-feedback">{{ $message }}</div>
-                        @enderror
-                    </div>
-
-                    <div class="mb-3" id="vehicleTypeField" style="display: none;">
-                        <label for="vehicle_type" class="form-label">Vehicle Type <span class="text-danger">*</span></label>
-                        <select class="form-select @error('vehicle_type') is-invalid @enderror" 
-                                id="vehicle_type" name="vehicle_type">
-                            <option value="">Select vehicle type...</option>
-                            <option value="bike" {{ old('vehicle_type') == 'bike' ? 'selected' : '' }}>Bike/Motorcycle (up to 10km range)</option>
-                            <option value="car" {{ old('vehicle_type') == 'car' ? 'selected' : '' }}>Car (up to 90km range)</option>
-                            <option value="pickup" {{ old('vehicle_type') == 'pickup' ? 'selected' : '' }}>Pickup Truck (up to 90km range)</option>
-                        </select>
-                        @error('vehicle_type')
-                            <div class="invalid-feedback">{{ $message }}</div>
-                        @enderror
-                    </div>
-
-                    <div class="mb-3">
-                        <label for="id_document" class="form-label">ID/Passport Document</label>
-                        <input type="file" class="form-control @error('id_document') is-invalid @enderror" 
-                               id="id_document" name="id_document" accept="image/*" required>
-                        <small class="form-text text-muted">Upload a clear photo of your ID or passport. This will be verified by an admin before you can start.</small>
-                        @error('id_document')
-                            <div class="invalid-feedback">{{ $message }}</div>
-                        @enderror
-                    </div>
-
-                    <div class="mb-3">
-                        <label for="password" class="form-label">Password</label>
-                        <input type="password" class="form-control @error('password') is-invalid @enderror" 
-                               id="password" name="password" required>
-                        @error('password')
-                            <div class="invalid-feedback">{{ $message }}</div>
-                        @enderror
-                    </div>
-
-                    <div class="mb-3">
-                        <label for="password_confirmation" class="form-label">Confirm Password</label>
-                        <input type="password" class="form-control" 
-                               id="password_confirmation" name="password_confirmation" required>
-                    </div>
-
-                    <button type="submit" class="btn btn-primary">Register</button>
-                    <a href="{{ route('login') }}" class="btn btn-link">Already have an account? Login</a>
-                </form>
+                <x-ui.field label="Your vehicle" name="vehicle_type" data-vehicle-field
+                            hint="Sets which orders you are offered, and how they are priced."
+                            class="{{ old('role') === 'delivery' ? '' : 'hidden' }}">
+                    <x-ui.select name="vehicle_type">
+                        <option value="">Choose a vehicle…</option>
+                        <option value="bike" @selected(old('vehicle_type') === 'bike')>Bike — up to 10 km</option>
+                        <option value="car" @selected(old('vehicle_type') === 'car')>Car — up to 90 km</option>
+                        <option value="pickup" @selected(old('vehicle_type') === 'pickup')>Pickup — up to 90 km</option>
+                    </x-ui.select>
+                </x-ui.field>
             </div>
+        </x-ui.panel>
+
+        <x-ui.panel title="Identity document">
+            <x-ui.field label="A photo of your ID" name="id_document" required
+                        hint="JPEG, PNG or WebP, up to 4 MB. Only you and the operator can ever see this file.">
+                <input type="file" name="id_document" id="id_document" required
+                       accept="image/jpeg,image/png,image/webp"
+                       class="w-full text-sm text-ink-2 border border-line rounded-control p-2.5
+                              file:me-3 file:rounded-control file:border-0 file:bg-brand file:text-brand-ink
+                              file:px-3 file:py-2 file:text-sm file:font-semibold">
+            </x-ui.field>
+        </x-ui.panel>
+
+        <x-ui.panel title="Password">
+            <div class="grid gap-4 sm:grid-cols-2">
+                <x-ui.field label="Password" name="password" required hint="At least 8 characters.">
+                    <x-ui.input type="password" name="password" required autocomplete="new-password" />
+                </x-ui.field>
+
+                <x-ui.field label="Repeat the password" name="password_confirmation" required>
+                    <x-ui.input type="password" name="password_confirmation" required autocomplete="new-password" />
+                </x-ui.field>
+            </div>
+        </x-ui.panel>
+
+        <div class="flex flex-wrap items-center gap-3">
+            <x-ui.button>Create my account</x-ui.button>
+            <p class="text-sm text-ink-2">
+                Already registered? <a href="{{ route('login') }}" class="font-semibold text-brand">Sign in</a>
+            </p>
         </div>
-    </div>
+    </form>
 </div>
-
-<script>
-document.addEventListener('DOMContentLoaded', function() {
-    const roleSelect = document.getElementById('role');
-    const vehicleTypeField = document.getElementById('vehicleTypeField');
-    const vehicleTypeSelect = document.getElementById('vehicle_type');
-
-    function updateVehicleTypeField() {
-        if (roleSelect.value === 'delivery') {
-            vehicleTypeField.style.display = 'block';
-            vehicleTypeSelect.required = true;
-        } else {
-            vehicleTypeField.style.display = 'none';
-            vehicleTypeSelect.required = false;
-            vehicleTypeSelect.value = '';
-        }
-    }
-
-    // Initialize on page load
-    updateVehicleTypeField();
-
-    // Update when role changes
-    roleSelect.addEventListener('change', updateVehicleTypeField);
-});
-</script>
 @endsection
+
+@push('scripts')
+<script>
+    // The vehicle field only applies to drivers, so it is shown when that is
+    // what someone picked rather than sitting there confusing shop owners.
+    (function () {
+        const role = document.querySelector('[data-role-select]');
+        const vehicle = document.querySelector('[data-vehicle-field]');
+
+        if (!role || !vehicle) return;
+
+        role.addEventListener('change', () => {
+            vehicle.classList.toggle('hidden', role.value !== 'delivery');
+        });
+    })();
+</script>
+@endpush

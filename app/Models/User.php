@@ -50,6 +50,10 @@ class User extends Authenticatable
         'cancellation_count',
         'cooldown_all_until',
         'id_document_path',
+        'license_number',
+        'latitude',
+        'longitude',
+        'is_demo',
     ];
 
     /**
@@ -73,7 +77,10 @@ class User extends Authenticatable
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
             'verified' => 'boolean',
+            'is_demo' => 'boolean',
             'cooldown_all_until' => 'datetime',
+            'latitude' => 'decimal:8',
+            'longitude' => 'decimal:8',
         ];
     }
 
@@ -131,5 +138,57 @@ class User extends Authenticatable
     public function receivedNotifications()
     {
         return $this->hasMany(Notification::class, 'receiver_id');
+    }
+
+    /**
+     * Relationship: settled payout periods for a delivery driver.
+     */
+    public function payouts()
+    {
+        return $this->hasMany(DriverPayout::class, 'driver_id')->latest('period_end');
+    }
+
+    /**
+     * Relationship: operator actions this user performed.
+     */
+    public function auditLogs()
+    {
+        return $this->hasMany(AuditLog::class)->latest();
+    }
+
+    /**
+     * True while a cancellation cooldown is still running. Until Phase 10 this
+     * was enforced in controllers with no way to see or lift it.
+     */
+    public function isOnCooldown(): bool
+    {
+        return $this->cooldown_all_until !== null && now()->lessThan($this->cooldown_all_until);
+    }
+
+    /**
+     * Drivers past the cancellation limit need an operator to release them
+     * rather than waiting out an ever-growing cooldown.
+     */
+    public function needsCooldownRelease(): bool
+    {
+        $limit = (int) Setting::get('max_cancellations_before_lockout', 5);
+
+        return $this->isDelivery() && (int) $this->cancellation_count >= $limit;
+    }
+
+    public function isDemo(): bool
+    {
+        return (bool) $this->is_demo;
+    }
+
+    /** Initials for the avatar in the UI, without pulling in a helper. */
+    public function initials(): string
+    {
+        $parts = preg_split('/\s+/', trim((string) $this->name)) ?: [];
+
+        return strtoupper(implode('', array_map(
+            fn ($part) => mb_substr($part, 0, 1),
+            array_slice(array_filter($parts), 0, 2)
+        ))) ?: '?';
     }
 }

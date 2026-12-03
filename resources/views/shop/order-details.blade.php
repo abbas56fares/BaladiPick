@@ -1,244 +1,173 @@
 @extends('layouts.app')
 
-@section('title', 'Order Details')
+@section('title', 'Order #'.$order->id)
 
 @section('content')
-<div class="row">
-    <div class="col-md-8">
-        <div class="card">
-            <div class="card-header">
-                <h4>Order #{{ $order->id }} Details</h4>
-            </div>
-            <div class="card-body">
-                <div class="row mb-3">
-                    <div class="col-md-6">
-                        <h5>Client Information</h5>
-                        <p><strong>Name:</strong> {{ $order->client_name }}</p>
-                        <p><strong>Phone:</strong> {{ $order->client_phone }}</p>
-                        <p><strong>Location:</strong> {{ $order->client_lat }}, {{ $order->client_lng }}</p>
-                    </div>
-                    <div class="col-md-6">
-                        <h5>Order Information</h5>
-                        <p><strong>Status:</strong> 
-                            @php
-                                $statusColors = [
-                                    'available' => 'info',
-                                    'pending' => 'warning',
-                                    'in_transit' => 'primary',
-                                    'delivered' => 'success',
-                                    'cancelled' => 'danger'
-                                ];
-                            @endphp
-                            <span class="badge bg-{{ $statusColors[$order->status] }}">
-                                {{ ucfirst(str_replace('_', ' ', $order->status)) }}
-                            </span>
-                        </p>
-                        <p><strong>Vehicle Type:</strong> {{ ucfirst($order->vehicle_type) }}</p>
-                        @if($order->order_contents)
-                            <p><strong>Contents:</strong> {{ $order->order_contents }}</p>
-                        @endif
-                        @if($order->order_price)
-                            <p><strong>Order Value:</strong> ${{ number_format($order->order_price, 2) }}</p>
-                        @endif
-                        @if($order->distance_km)
-                            <p><strong>Distance:</strong> {{ number_format($order->distance_km, 2) }} km</p>
-                        @endif
-                        @if($order->delivery_cost)
-                            <p><strong>Delivery Cost:</strong> ${{ number_format($order->delivery_cost, 2) }}</p>
-                        @endif
-                        <p><strong>Shop Profit:</strong> ${{ number_format($order->profit, 2) }}</p>
-                        <p><strong>Created:</strong> {{ $order->created_at->format('M d, Y H:i') }}</p>
-                    </div>
-                </div>
+<x-ui.page-header :title="'Order #'.$order->id" :sub="'Created '.$order->created_at->format('j M Y, H:i')">
+    <x-slot:actions>
+        <x-ui.status :status="$order->status" />
+        <x-ui.button :href="route('shop.orders')" variant="ghost">All orders</x-ui.button>
+    </x-slot:actions>
+</x-ui.page-header>
 
-                @if($order->delivery)
-                    <div class="row mb-3">
-                        <div class="col-12">
-                            <h5>Delivery Driver</h5>
-                            <p><strong>Name:</strong> {{ $order->delivery->name }}</p>
-                            <p><strong>Phone:</strong> {{ $order->delivery->phone }}</p>
-                        </div>
+<div class="grid gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:items-start">
+    <div class="flex flex-col gap-4">
+        <x-ui.panel title="The order">
+            <x-order-facts :order="$order" show-points />
+        </x-ui.panel>
+
+        @if ($order->status === 'pending')
+            <x-ui.panel title="Confirm the pickup">
+                <p class="text-sm text-ink-2">
+                    {{ $order->delivery?->name ?? 'A driver' }} has accepted this order. Scan the code on their screen
+                    — or type it in — to hand the goods over. This is what moves the order into transit; the driver
+                    cannot do it from their side.
+                </p>
+
+                <form action="{{ route('shop.orders.verify-pickup', $order->id) }}" method="POST"
+                      class="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
+                    @csrf
+
+                    <x-ui.field label="Driver's code" name="qr_code" class="flex-1">
+                        <x-ui.input name="qr_code" id="qr_code" required autofocus
+                                    placeholder="ORDER-{{ $order->id }}-…" autocomplete="off" />
+                    </x-ui.field>
+
+                    <div class="flex gap-2">
+                        <x-ui.button type="button" variant="ghost" icon="qr"
+                                     onclick="document.getElementById('scanner').showModal()">Scan</x-ui.button>
+                        <x-ui.button icon="check">Confirm</x-ui.button>
                     </div>
-                @endif
+                </form>
+            </x-ui.panel>
+        @endif
 
-                <div class="row mb-3">
-                    <div class="col-12">
-                        <h5>Verification Status</h5>
-                        <p>
-                            <strong>QR Code Verified:</strong> 
-                            @if($order->qr_verified)
-                                <span class="badge bg-success">Yes</span>
-                                ({{ $order->qr_verified_at->format('M d, Y H:i') }})
-                            @else
-                                <span class="badge bg-secondary">No</span>
-                            @endif
-                        </p>
-                        <p>
-                            <strong>Delivery OTP Verified:</strong> 
-                            @if($order->delivery_verified)
-                                <span class="badge bg-success">Yes</span>
-                                ({{ $order->delivery_verified_at->format('M d, Y H:i') }})
-                            @else
-                                <span class="badge bg-secondary">No</span>
-                            @endif
-                        </p>
-                    </div>
-                </div>
-
-                @if($order->status === 'pending')
-                    <div class="card bg-light mb-3 border-warning">
-                        <div class="card-body">
-                            <h5>Pickup Confirmation</h5>
-                            <p class="text-muted">Delivery has accepted this order. Scan the QR code from the delivery driver's device to confirm pickup.</p>
-                            <div class="mb-3">
-                                <button class="btn btn-info w-100" data-bs-toggle="modal" data-bs-target="#qrScannerModal">
-                                    <i class="bi bi-camera"></i> Open QR Scanner
-                                </button>
-                            </div>
-                            <form action="{{ route('shop.orders.verify-pickup', $order->id) }}" method="POST">
-                                @csrf
-                                <div class="input-group">
-                                    <input type="text" class="form-control" name="qr_code" 
-                                           placeholder="Or scan/enter the QR code manually" autofocus>
-                                    <button type="submit" class="btn btn-success">Confirm Pickup</button>
-                                </div>
-                                @error('qr_code')
-                                    <div class="invalid-feedback d-block">{{ $message }}</div>
-                                @enderror
-                            </form>
-                        </div>
-                    </div>
-                @endif
-
-                @if(!in_array($order->status, ['delivered', 'cancelled', 'in_transit', 'pending']))
-                    <a href="{{ route('shop.orders.edit', $order->id) }}" class="btn btn-warning">Edit Order</a>
-                @endif
-
-                @if(!in_array($order->status, ['delivered', 'cancelled']))
-                    <form action="{{ route('shop.orders.cancel', $order->id) }}" method="POST" class="d-inline">
-                        @csrf
-                        <button type="submit" class="btn btn-danger" 
-                                onclick="return confirm('Are you sure you want to cancel this order?')">
-                            Cancel Order
-                        </button>
-                    </form>
-                @endif
-                
-                <a href="{{ route('shop.orders') }}" class="btn btn-secondary">Back to Orders</a>
-            </div>
-        </div>
+        @if ($order->status === 'in_transit')
+            <x-ui.panel title="On its way">
+                <p class="text-sm text-ink-2">
+                    {{ $order->delivery?->name }} collected this order
+                    {{ $order->qr_verified_at?->diffForHumans() }}. The client was given a six-digit code at pickup;
+                    the driver enters it to close the delivery.
+                </p>
+            </x-ui.panel>
+        @endif
     </div>
 
-    <div class="col-md-4">
-        <div class="card">
-            <div class="card-header">
-                <h5>Order History</h5>
-            </div>
-            <div class="card-body">
-                @if($order->logs->count() > 0)
-                    <ul class="list-unstyled">
-                        @foreach($order->logs as $log)
-                            <li class="mb-3">
-                                <strong>{{ ucfirst(str_replace('_', ' ', $log->status)) }}</strong>
-                                <br>
-                                <small class="text-muted">
-                                    By {{ $log->changedBy->name }}<br>
-                                    {{ $log->created_at->format('M d, Y H:i') }}
-                                </small>
-                                @if($log->note)
-                                    <br><small>{{ $log->note }}</small>
-                                @endif
-                            </li>
-                        @endforeach
-                    </ul>
-                @else
-                    <p class="text-muted">No history yet.</p>
-                @endif
-            </div>
-        </div>
+    <div class="flex flex-col gap-4">
+        <x-ui.panel title="Progress">
+            <x-order-timeline :order="$order" />
+        </x-ui.panel>
+
+        @if ($order->delivery)
+            <x-ui.panel title="Driver">
+                <div class="flex items-center gap-3">
+                    <span class="grid place-items-center size-10 rounded-full bg-sunken text-ink-2 text-xs font-bold">
+                        {{ $order->delivery->initials() }}
+                    </span>
+                    <div class="min-w-0">
+                        <p class="font-semibold truncate">{{ $order->delivery->name }}</p>
+                        <p class="text-xs text-ink-3 capitalize">{{ $order->delivery->vehicle_type }}</p>
+                    </div>
+                    <a href="tel:{{ $order->delivery->phone }}" class="ms-auto">
+                        <x-ui.button variant="ghost" size="sm" icon="phone">Call</x-ui.button>
+                    </a>
+                </div>
+            </x-ui.panel>
+        @endif
+
+        @if (in_array($order->status, ['available', 'pending'], true))
+            <x-ui.panel title="Change or cancel">
+                <div class="flex flex-col gap-2">
+                    <x-ui.button :href="route('shop.orders.edit', $order->id)" variant="ghost" icon="pencil">
+                        Edit this order
+                    </x-ui.button>
+
+                    <form action="{{ route('shop.orders.cancel', $order->id) }}" method="POST"
+                          data-confirm="Cancel order #{{ $order->id }}? The points charged for it come back.">
+                        @csrf
+                        <x-ui.button variant="danger" icon="x" class="w-full">Cancel the order</x-ui.button>
+                    </form>
+
+                    <p class="text-xs text-ink-3">
+                        Cancelling before pickup returns the points in full. Once a driver has collected the goods it
+                        can no longer be cancelled here.
+                    </p>
+                </div>
+            </x-ui.panel>
+        @endif
     </div>
 </div>
+
+@if ($order->status === 'pending')
+    <dialog id="scanner" class="w-[min(28rem,calc(100vw-2rem))] bg-surface rounded-panel border border-line p-0 backdrop:bg-rail/50">
+        <form method="dialog" class="flex items-center gap-3 px-5 py-4 border-b border-line bg-ground">
+            <h2 class="text-sm font-bold tracking-tight">Scan the driver's code</h2>
+            <button class="ms-auto grid place-items-center size-8 rounded-control text-ink-2 hover:bg-sunken"
+                    aria-label="Close" data-stop-scanner>
+                <x-icon name="x" class="size-4" />
+            </button>
+        </form>
+
+        <div class="p-5">
+            <div id="scanner-target" class="rounded-control overflow-hidden"></div>
+            <p id="scanner-status" class="mt-3 text-sm text-ink-2 text-center">Allow camera access to start scanning.</p>
+        </div>
+    </dialog>
+@endif
 @endsection
 
-<!-- QR Scanner Modal for Order Details -->
-<div class="modal fade" id="qrScannerModal" tabindex="-1">
-    <div class="modal-dialog modal-dialog-centered">
-        <div class="modal-content">
-            <div class="modal-header">
-                <h5 class="modal-title">Scan QR Code - Order #{{ $order->id }}</h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-            </div>
-            <div class="modal-body">
-                <div id="qr-scanner-order" style="width: 100%;"></div>
-                <div id="scanner-status-order" class="mt-3 text-muted text-center">
-                    <p>Initializing camera...</p>
-                </div>
-            </div>
-        </div>
-    </div>
-</div>
+@if ($order->status === 'pending')
+    @push('scripts')
+    <script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.4/dist/html5-qrcode.min.js"></script>
+    <script>
+        (function () {
+            const dialog = document.getElementById('scanner');
+            const status = document.getElementById('scanner-status');
+            const field = document.getElementById('qr_code');
+            let scanner = null;
 
-@push('styles')
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.4/dist/html5-qrcode.min.css">
-@endpush
+            function stop() {
+                if (!scanner) return;
 
-@push('scripts')
-<script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.4/dist/html5-qrcode.min.js"></script>
-<script>
-let html5QrcodeScannerOrder = null;
-const orderModalEl = document.getElementById('qrScannerModal');
+                scanner.stop().catch(() => {}).finally(() => {
+                    scanner.clear();
+                    scanner = null;
+                });
+            }
 
-orderModalEl.addEventListener('shown.bs.modal', function() {
-    document.getElementById('scanner-status-order').innerHTML = '<p class="text-info">Starting camera...</p>';
-    
-    setTimeout(() => {
-        if (!html5QrcodeScannerOrder) {
-            html5QrcodeScannerOrder = new Html5Qrcode("qr-scanner-order");
-            
-            html5QrcodeScannerOrder.start(
-                { facingMode: "environment" },
-                {
-                    fps: 10,
-                    qrbox: { width: 250, height: 250 }
-                },
-                onScanSuccessOrder,
-                onScanFailureOrder
-            ).then(() => {
-                document.getElementById('scanner-status-order').innerHTML = '<p class="text-success">Camera ready. Point at QR code.</p>';
-            }).catch(err => {
-                document.getElementById('scanner-status-order').innerHTML = '<p class="text-danger">Camera access denied or unavailable. Please check permissions.</p>';
-                console.error('Camera error:', err);
-            });
-        }
-    }, 300);
-});
+            // The camera is only ever started by someone opening this dialog,
+            // and is stopped the moment it closes.
+            new MutationObserver(() => {
+                if (!dialog.open) {
+                    stop();
+                    return;
+                }
 
-orderModalEl.addEventListener('hide.bs.modal', function() {
-    if (html5QrcodeScannerOrder) {
-        html5QrcodeScannerOrder.stop().then(() => {
-            html5QrcodeScannerOrder.clear();
-            html5QrcodeScannerOrder = null;
-        }).catch(err => {
-            console.log('Stop error:', err);
-            html5QrcodeScannerOrder = null;
-        });
-    }
-});
+                if (scanner) return;
 
-function onScanSuccessOrder(decodedText, decodedResult) {
-    // Auto-fill the form input and submit
-    document.querySelector('input[name="qr_code"]').value = decodedText;
-    
-    // Close modal
-    const modal = bootstrap.Modal.getInstance(document.getElementById('qrScannerModal'));
-    modal.hide();
-    
-    // Submit the form
-    document.querySelector('form').submit();
-}
+                status.textContent = 'Starting the camera…';
+                scanner = new Html5Qrcode('scanner-target');
 
-function onScanFailureOrder(error) {
-    // Silently handle scan failures
-}
-</script>
-@endpush
+                scanner.start(
+                    { facingMode: 'environment' },
+                    { fps: 10, qrbox: { width: 240, height: 240 } },
+                    (decoded) => {
+                        field.value = decoded;
+                        status.textContent = 'Code read. Confirming…';
+                        dialog.close();
+                        field.form.requestSubmit();
+                    },
+                    () => {}
+                ).then(() => {
+                    status.textContent = 'Point the camera at the code on the driver’s screen.';
+                }).catch(() => {
+                    status.textContent = 'The camera is not available. Type the code in instead.';
+                    scanner = null;
+                });
+            }).observe(dialog, { attributes: true, attributeFilter: ['open'] });
+
+            dialog.addEventListener('close', stop);
+        })();
+    </script>
+    @endpush
+@endif

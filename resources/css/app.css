@@ -3,9 +3,157 @@
 @source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
 @source '../../storage/framework/views/*.php';
 @source '../**/*.blade.php';
-@source '../**/*.js';
 
+/*
+ * BaladiPick — design direction B, "Souk".
+ *
+ * Cedar green does the work; saffron is one highlight per screen and never a
+ * second brand colour. Semantic colours are separate from both, so a red
+ * balance is the only red on the page.
+ *
+ * Tokens only. Nothing here styles a component — components are composed from
+ * these utilities in the Blade views, so there is one place to change a colour
+ * and no second cascade fighting Tailwind.
+ */
 @theme {
-    --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
-        'Segoe UI Symbol', 'Noto Color Emoji';
+  --color-ground: #f4f5f1;
+  --color-surface: #ffffff;
+  --color-sunken: #e8ede6;
+
+  --color-ink: #14241b;
+  --color-ink-2: #4e6356;
+  --color-ink-3: #7f9387;
+  --color-line: #dce3db;
+
+  --color-rail: #10261c;
+  --color-rail-ink: #d3e2d8;
+  --color-rail-active: #1c4231;
+
+  --color-brand: #0f5132;
+  --color-brand-ink: #ffffff;
+  --color-brand-soft: #e7f0e9;
+  --color-saffron: #f2c14e;
+
+  --color-good: #0f5132;
+  --color-good-bg: #e7f0e9;
+  --color-good-line: #c8dccd;
+  --color-warn: #8a6100;
+  --color-warn-bg: #fcf3dc;
+  --color-warn-line: #eedcad;
+  --color-crit: #9e2a2a;
+  --color-crit-bg: #f8eaea;
+  --color-crit-line: #eacfcf;
+
+  --font-sans: 'Archivo', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+
+  --radius-panel: 12px;
+  --radius-control: 8px;
+
+  /* Touch targets never go below 44px; this is the floor for a control. */
+  --spacing-touch: 2.75rem;
+}
+
+/*
+ * Base. Deliberately minimal: an explicit ground, tabular figures wherever
+ * numbers line up, and a visible focus ring, since the whole admin area is
+ * operable from the keyboard.
+ */
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    background-color: var(--color-ground);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1, h2, h3, h4 {
+    text-wrap: balance;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-brand);
+    outline-offset: 2px;
+  }
+
+  /* Figures in tables and balances must align column to column. */
+  .tnum {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@layer components {
+  /*
+   * The only two animated things in the application: the navigation drawer,
+   * and a live-status dot. Both are user-triggered or machine state — never a
+   * hover effect, never tied to scrolling.
+   */
+  .drawer {
+    transform: translateX(-100%);
+    transition: transform 200ms ease;
+  }
+
+  .drawer[data-open='true'] {
+    transform: translateX(0);
+  }
+
+  .drawer-scrim {
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 180ms ease, visibility 180ms;
+  }
+
+  .drawer-scrim[data-open='true'] {
+    opacity: 1;
+    visibility: visible;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .drawer,
+    .drawer-scrim {
+      transition: none;
+    }
+  }
+
+  /* Leaflet popups are injected outside our markup, so they are the one place
+     that needs a written rule rather than utility classes. */
+  .leaflet-popup-content-wrapper {
+    border-radius: var(--radius-control);
+    font-family: var(--font-sans);
+  }
+
+  .leaflet-popup-content {
+    margin: 0.75rem 0.875rem;
+    font-size: 0.8125rem;
+    line-height: 1.45;
+  }
+
+  .map-pin-shop,
+  .map-pin-order,
+  .map-pin-self {
+    border: 2px solid #fff;
+    box-shadow: 0 1px 4px rgb(16 38 28 / 0.35);
+    display: grid;
+    place-items: center;
+    color: #fff;
+  }
+
+  .map-pin-shop {
+    background: var(--color-brand);
+    border-radius: 6px;
+  }
+
+  .map-pin-order {
+    background: var(--color-crit);
+    border-radius: 50%;
+  }
+
+  .map-pin-self {
+    background: var(--color-saffron);
+    color: var(--color-rail);
+    border-radius: 6px;
+  }
 }

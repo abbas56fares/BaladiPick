@@ -35,7 +35,7 @@ class OrderVerified implements ShouldBroadcast
         return [
             'id' => $this->order->id,
             'status' => $this->order->status,
-            'message' => 'Order #' . $this->order->id . ' verification status updated',
+            'message' => 'Order #'.$this->order->id.' verification status updated',
         ];
     }
 }

@@ -3,210 +3,92 @@
 @section('title', 'Settings')
 
 @section('content')
-<div class="container mt-5">
-    <div class="row justify-content-center">
-        <div class="col-md-8">
-            <div class="card">
-                <div class="card-header bg-primary text-white">
-                    <h5 class="mb-0">
-                        <i class="bi bi-gear"></i> Profile Settings
-                    </h5>
+<x-ui.page-header title="Settings" sub="Your details, your vehicle, and where you usually start from." />
+
+<form action="{{ route('delivery.settings.update') }}" method="POST" class="flex flex-col gap-4">
+    @csrf
+
+    <div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] lg:items-start">
+        <div class="flex flex-col gap-4">
+            <x-ui.panel title="Your details">
+                <div class="grid gap-4 sm:grid-cols-2">
+                    <x-ui.field label="Name" name="name" required class="sm:col-span-2">
+                        <x-ui.input name="name" value="{{ old('name', $user->name) }}" required />
+                    </x-ui.field>
+
+                    <x-ui.field label="Email" name="email" required>
+                        <x-ui.input type="email" name="email" value="{{ old('email', $user->email) }}" required />
+                    </x-ui.field>
+
+                    <x-ui.field label="Phone" name="phone" required hint="Shops call this number.">
+                        <x-ui.input name="phone" value="{{ old('phone', $user->phone) }}" required />
+                    </x-ui.field>
                 </div>
-                <div class="card-body">
-                    @if ($errors->any())
-                        <div class="alert alert-danger alert-dismissible fade show" role="alert">
-                            <strong>Validation Error!</strong>
-                            <ul class="mb-0">
-                                @foreach ($errors->all() as $error)
-                                    <li>{{ $error }}</li>
-                                @endforeach
-                            </ul>
-                            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-                        </div>
-                    @endif
+            </x-ui.panel>
 
-                    @if (session('success'))
-                        <div class="alert alert-success alert-dismissible fade show" role="alert">
-                            {{ session('success') }}
-                            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-                        </div>
-                    @endif
-
-                    @if (session('error'))
-                        <div class="alert alert-danger alert-dismissible fade show" role="alert">
-                            {{ session('error') }}
-                            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
-                        </div>
-                    @endif
-
-                    <form action="{{ route('delivery.settings.update') }}" method="POST">
-                        @csrf
-
-                        <!-- Full Name -->
-                        <div class="mb-3">
-                            <label for="name" class="form-label">Full Name</label>
-                            <input 
-                                type="text" 
-                                class="form-control @error('name') is-invalid @enderror" 
-                                id="name" 
-                                name="name" 
-                                value="{{ old('name', $user->name) }}"
-                                required>
-                            @error('name')
-                                <div class="invalid-feedback">{{ $message }}</div>
-                            @enderror
-                        </div>
-
-                        <!-- Email -->
-                        <div class="mb-3">
-                            <label for="email" class="form-label">Email Address</label>
-                            <input 
-                                type="email" 
-                                class="form-control @error('email') is-invalid @enderror" 
-                                id="email" 
-                                name="email" 
-                                value="{{ old('email', $user->email) }}"
-                                required>
-                            @error('email')
-                                <div class="invalid-feedback">{{ $message }}</div>
-                            @enderror
-                        </div>
-
-                        <!-- Phone -->
-                        <div class="mb-3">
-                            <label for="phone" class="form-label">Phone Number</label>
-                            <input 
-                                type="tel" 
-                                class="form-control @error('phone') is-invalid @enderror" 
-                                id="phone" 
-                                name="phone" 
-                                value="{{ old('phone', $user->phone) }}"
-                                required>
-                            @error('phone')
-                                <div class="invalid-feedback">{{ $message }}</div>
-                            @enderror
-                        </div>
-
-                        <!-- Vehicle Type -->
-                        <div class="mb-3">
-                            <label for="vehicle_type" class="form-label">Vehicle Type</label>
-                            <select 
-                                class="form-select @error('vehicle_type') is-invalid @enderror" 
-                                id="vehicle_type" 
-                                name="vehicle_type"
-                                required>
-                                <option value="">-- Select Vehicle Type --</option>
-                                <option value="bike" @selected(old('vehicle_type', $user->vehicle_type) === 'bike')>
-                                    🏍️ Bike
+            <x-ui.panel title="Your vehicle">
+                <div class="grid gap-4 sm:grid-cols-2">
+                    <x-ui.field label="Vehicle" name="vehicle_type" required
+                                hint="Decides which orders you are offered and how far they can be.">
+                        <x-ui.select name="vehicle_type" required>
+                            @foreach (['bike', 'car', 'pickup'] as $type)
+                                <option value="{{ $type }}" @selected(old('vehicle_type', $user->vehicle_type) === $type)>
+                                    {{ ucfirst($type) }} — up to {{ \App\Services\DeliveryCostCalculator::getMaxDistance($type) }} km
                                 </option>
-                                <option value="car" @selected(old('vehicle_type', $user->vehicle_type) === 'car')>
-                                    🚗 Car
-                                </option>
-                                <option value="pickup" @selected(old('vehicle_type', $user->vehicle_type) === 'pickup')>
-                                    🚚 Pickup
-                                </option>
-                            </select>
-                            @error('vehicle_type')
-                                <div class="invalid-feedback">{{ $message }}</div>
-                            @enderror
-                        </div>
+                            @endforeach
+                        </x-ui.select>
+                    </x-ui.field>
 
-                        <!-- License Number -->
-                        <div class="mb-3">
-                            <label for="license_number" class="form-label">License Number (Optional)</label>
-                            <input 
-                                type="text" 
-                                class="form-control @error('license_number') is-invalid @enderror" 
-                                id="license_number" 
-                                name="license_number" 
-                                value="{{ old('license_number', $user->license_number) }}"
-                                placeholder="e.g., DL-ABC123">
-                            @error('license_number')
-                                <div class="invalid-feedback">{{ $message }}</div>
-                            @enderror
-                        </div>
-
-                        <!-- Latitude -->
-                        <div class="mb-3">
-                            <label for="latitude" class="form-label">Latitude (Optional)</label>
-                            <input 
-                                type="number" 
-                                step="0.000001"
-                                class="form-control @error('latitude') is-invalid @enderror" 
-                                id="latitude" 
-                                name="latitude" 
-                                value="{{ old('latitude', $user->latitude) }}"
-                                placeholder="e.g., 30.0444"
-                                min="-90"
-                                max="90">
-                            @error('latitude')
-                                <div class="invalid-feedback">{{ $message }}</div>
-                            @enderror
-                        </div>
-
-                        <!-- Longitude -->
-                        <div class="mb-3">
-                            <label for="longitude" class="form-label">Longitude (Optional)</label>
-                            <input 
-                                type="number" 
-                                step="0.000001"
-                                class="form-control @error('longitude') is-invalid @enderror" 
-                                id="longitude" 
-                                name="longitude" 
-                                value="{{ old('longitude', $user->longitude) }}"
-                                placeholder="e.g., 31.2357"
-                                min="-180"
-                                max="180">
-                            @error('longitude')
-                                <div class="invalid-feedback">{{ $message }}</div>
-                            @enderror
-                        </div>
-
-                        <!-- Form Actions -->
-                        <div class="d-grid gap-2 d-md-flex justify-content-md-between">
-                            <a href="{{ route('delivery.dashboard') }}" class="btn btn-secondary">
-                                <i class="bi bi-arrow-left"></i> Cancel
-                            </a>
-                            <button type="submit" class="btn btn-primary">
-                                <i class="bi bi-check-lg"></i> Save Changes
-                            </button>
-                        </div>
-                    </form>
+                    <x-ui.field label="Licence number" name="license_number"
+                                hint="The operator checks this against your document.">
+                        <x-ui.input name="license_number" value="{{ old('license_number', $user->license_number) }}" />
+                    </x-ui.field>
                 </div>
-            </div>
+            </x-ui.panel>
 
-            <!-- Account Status Info -->
-            <div class="card mt-4">
-                <div class="card-body">
-                    <h6 class="card-title">Account Information</h6>
-                    <ul class="list-unstyled">
-                        <li class="mb-2">
-                            <strong>Account Type:</strong> Delivery Partner
-                        </li>
-                        <li class="mb-2">
-                            <strong>Status:</strong> 
-                            @if($user->verified)
-                                <span class="badge bg-success">
-                                    <i class="bi bi-check-circle"></i> Verified
-                                </span>
+            <x-ui.panel title="Your account">
+                <dl class="grid grid-cols-2 gap-3 text-sm">
+                    <div>
+                        <dt class="text-xs text-ink-3">Verification</dt>
+                        <dd>
+                            @if ($user->verified)
+                                <x-ui.chip tone="good">Verified</x-ui.chip>
                             @else
-                                <span class="badge bg-warning">
-                                    <i class="bi bi-clock"></i> Pending Verification
-                                </span>
+                                <x-ui.chip tone="warn">Waiting on the operator</x-ui.chip>
                             @endif
-                        </li>
-                        <li>
-                            <strong>Member Since:</strong> {{ $user->created_at->format('M d, Y') }}
-                        </li>
-                    </ul>
-                    <div class="mt-3">
-                        <a href="{{ route('delivery.change-password') }}" class="btn btn-warning btn-sm">
-                            <i class="bi bi-lock"></i> Change Password
-                        </a>
+                        </dd>
                     </div>
+                    <div>
+                        <dt class="text-xs text-ink-3">Cancellations</dt>
+                        <dd class="font-bold tnum">{{ $user->cancellation_count ?? 0 }}</dd>
+                    </div>
+                </dl>
+
+                <div class="mt-4 flex flex-wrap gap-2">
+                    <x-ui.button :href="route('delivery.change-password')" variant="ghost" size="sm" icon="key">
+                        Change password
+                    </x-ui.button>
+
+                    @if ($user->id_document_path)
+                        <x-ui.button :href="route('documents.show', $user)" variant="ghost" size="sm" icon="eye" target="_blank">
+                            My ID document
+                        </x-ui.button>
+                    @endif
                 </div>
-            </div>
+            </x-ui.panel>
         </div>
+
+        <x-ui.panel title="Where you usually start">
+            <x-map-picker id="driver-base"
+                          :lat="old('latitude', $user->latitude)"
+                          :lng="old('longitude', $user->longitude)"
+                          label="Your usual base"
+                          hint="Optional. Used to orient the map when you open it — it does not restrict which orders you see." />
+        </x-ui.panel>
     </div>
-</div>
+
+    <div>
+        <x-ui.button icon="check">Save the settings</x-ui.button>
+    </div>
+</form>
 @endsection

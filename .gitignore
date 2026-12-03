@@ -38,14 +38,19 @@ Homestead.yaml
 
 # PHPUnit & Testing
 /.phpunit.cache
-phpunit.xml
 coverage/
 .phpunit.result.cache
+
+# Playwright — the report and traces are build output, and the end-to-end
+# SQLite file is rebuilt on every run by tests/e2e/global-setup.ts.
+/playwright-report
+/test-results
+/blob-report
+/playwright/.cache
 
 # NPM & Dependencies
 npm-debug.log
 yarn-error.log
-package-lock.json
 yarn.lock
 pnpm-lock.yaml
 

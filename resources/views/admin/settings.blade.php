@@ -1,202 +1,89 @@
 @extends('layouts.app')
 
-@section('title', 'Delivery Pricing Settings')
+@section('title', 'Settings')
 
 @section('content')
-<div class="container">
-    <div class="row justify-content-center">
-        <div class="col-md-10">
-            <div class="card">
-                <div class="card-header">
-                    <h4><i class="bi bi-gear"></i> Delivery Pricing Settings</h4>
-                    <p class="mb-0 text-muted">Control delivery cost calculations for all orders (Lebanon 2026 pricing model)</p>
-                </div>
-                <div class="card-body">
-                    <form action="{{ route('admin.settings.update') }}" method="POST">
-                        @csrf
-                        @method('PUT')
+@php
+    $descriptions = [
+        'bike_base_fee' => 'Fixed part of a bike delivery fee (USD)',
+        'bike_rate_per_km' => 'Added per kilometre, bike (USD)',
+        'bike_min_charge' => 'A bike delivery never costs less than this (USD)',
+        'bike_max_distance' => 'Furthest a bike order may be, in km',
+        'car_base_fee' => 'Fixed part of a car delivery fee (USD)',
+        'car_rate_per_km' => 'Added per kilometre, car (USD)',
+        'car_min_charge' => 'A car delivery never costs less than this (USD)',
+        'car_max_distance' => 'Furthest a car order may be, in km',
+        'pickup_base_fee' => 'Fixed part of a pickup delivery fee (USD)',
+        'pickup_rate_per_km' => 'Added per kilometre, pickup (USD)',
+        'pickup_min_charge' => 'A pickup delivery never costs less than this (USD)',
+        'pickup_max_distance' => 'Furthest a pickup order may be, in km',
+        'fuel_adjustment' => 'Multiplies every fee — 1.00 leaves prices as they are',
+        'point_price_usd' => 'What one point costs a shop (USD)',
+        'low_balance_threshold' => 'A balance at or below this is flagged on the overview',
+        'stuck_available_minutes' => 'Minutes waiting for a driver before an order is flagged',
+        'stuck_in_transit_minutes' => 'Minutes in transit before an order is flagged',
+        'otp_lifetime_hours' => 'How long a delivery code stays valid after pickup',
+        'max_cancellations_before_lockout' => 'Cancellations before a driver needs releasing by hand',
+    ];
+@endphp
 
-                        <div class="alert alert-info">
-                            <i class="bi bi-info-circle"></i> <strong>Formula:</strong> Delivery Cost = (Base Fee + Distance × Rate per KM) × Fuel Adjustment<br>
-                            <small>The final cost will be at least the minimum charge specified for each vehicle type.</small>
-                        </div>
+<x-ui.page-header title="Settings"
+                  sub="Pricing is money: every change is recorded with its old and new value." />
 
-                        <h5 class="mb-3"><i class="bi bi-bicycle"></i> Bike/Motorcycle Settings</h5>
-                        <div class="row">
-                            <div class="col-md-3">
-                                <div class="mb-3">
-                                    <label for="bike_base_fee" class="form-label">Base Fee ($)</label>
-                                    <input type="number" step="0.01" min="0" class="form-control @error('bike_base_fee') is-invalid @enderror" 
-                                           id="bike_base_fee" name="bike_base_fee" 
-                                           value="{{ old('bike_base_fee', $settings['bike_base_fee']->value ?? 2.00) }}" required>
-                                    @error('bike_base_fee')
-                                        <div class="invalid-feedback">{{ $message }}</div>
-                                    @enderror
-                                </div>
-                            </div>
-                            <div class="col-md-3">
-                                <div class="mb-3">
-                                    <label for="bike_rate_per_km" class="form-label">Rate per KM ($)</label>
-                                    <input type="number" step="0.01" min="0" class="form-control @error('bike_rate_per_km') is-invalid @enderror" 
-                                           id="bike_rate_per_km" name="bike_rate_per_km" 
-                                           value="{{ old('bike_rate_per_km', $settings['bike_rate_per_km']->value ?? 0.30) }}" required>
-                                    @error('bike_rate_per_km')
-                                        <div class="invalid-feedback">{{ $message }}</div>
-                                    @enderror
-                                </div>
-                            </div>
-                            <div class="col-md-3">
-                                <div class="mb-3">
-                                    <label for="bike_min_charge" class="form-label">Min Charge ($)</label>
-                                    <input type="number" step="0.01" min="0" class="form-control @error('bike_min_charge') is-invalid @enderror" 
-                                           id="bike_min_charge" name="bike_min_charge" 
-                                           value="{{ old('bike_min_charge', $settings['bike_min_charge']->value ?? 3.00) }}" required>
-                                    @error('bike_min_charge')
-                                        <div class="invalid-feedback">{{ $message }}</div>
-                                    @enderror
-                                </div>
-                            </div>
-                            <div class="col-md-3">
-                                <div class="mb-3">
-                                    <label for="bike_max_distance" class="form-label">Max Distance (KM)</label>
-                                    <input type="number" step="1" min="1" class="form-control @error('bike_max_distance') is-invalid @enderror" 
-                                           id="bike_max_distance" name="bike_max_distance" 
-                                           value="{{ old('bike_max_distance', $settings['bike_max_distance']->value ?? 10) }}" required>
-                                    @error('bike_max_distance')
-                                        <div class="invalid-feedback">{{ $message }}</div>
-                                    @enderror
-                                </div>
-                            </div>
-                        </div>
-
-                        <hr>
-
-                        <h5 class="mb-3"><i class="bi bi-car-front"></i> Car Settings</h5>
-                        <div class="row">
-                            <div class="col-md-3">
-                                <div class="mb-3">
-                                    <label for="car_base_fee" class="form-label">Base Fee ($)</label>
-                                    <input type="number" step="0.01" min="0" class="form-control @error('car_base_fee') is-invalid @enderror" 
-                                           id="car_base_fee" name="car_base_fee" 
-                                           value="{{ old('car_base_fee', $settings['car_base_fee']->value ?? 3.50) }}" required>
-                                    @error('car_base_fee')
-                                        <div class="invalid-feedback">{{ $message }}</div>
-                                    @enderror
-                                </div>
-                            </div>
-                            <div class="col-md-3">
-                                <div class="mb-3">
-                                    <label for="car_rate_per_km" class="form-label">Rate per KM ($)</label>
-                                    <input type="number" step="0.01" min="0" class="form-control @error('car_rate_per_km') is-invalid @enderror" 
-                                           id="car_rate_per_km" name="car_rate_per_km" 
-                                           value="{{ old('car_rate_per_km', $settings['car_rate_per_km']->value ?? 0.60) }}" required>
-                                    @error('car_rate_per_km')
-                                        <div class="invalid-feedback">{{ $message }}</div>
-                                    @enderror
-                                </div>
-                            </div>
-                            <div class="col-md-3">
-                                <div class="mb-3">
-                                    <label for="car_min_charge" class="form-label">Min Charge ($)</label>
-                                    <input type="number" step="0.01" min="0" class="form-control @error('car_min_charge') is-invalid @enderror" 
-                                           id="car_min_charge" name="car_min_charge" 
-                                           value="{{ old('car_min_charge', $settings['car_min_charge']->value ?? 4.00) }}" required>
-                                    @error('car_min_charge')
-                                        <div class="invalid-feedback">{{ $message }}</div>
-                                    @enderror
-                                </div>
-                            </div>
-                            <div class="col-md-3">
-                                <div class="mb-3">
-                                    <label for="car_max_distance" class="form-label">Max Distance (KM)</label>
-                                    <input type="number" step="1" min="1" class="form-control @error('car_max_distance') is-invalid @enderror" 
-                                           id="car_max_distance" name="car_max_distance" 
-                                           value="{{ old('car_max_distance', $settings['car_max_distance']->value ?? 90) }}" required>
-                                    @error('car_max_distance')
-                                        <div class="invalid-feedback">{{ $message }}</div>
-                                    @enderror
-                                </div>
-                            </div>
-                        </div>
-
-                        <hr>
-
-                        <h5 class="mb-3"><i class="bi bi-truck"></i> Pickup Truck Settings</h5>
-                        <div class="row">
-                            <div class="col-md-3">
-                                <div class="mb-3">
-                                    <label for="pickup_base_fee" class="form-label">Base Fee ($)</label>
-                                    <input type="number" step="0.01" min="0" class="form-control @error('pickup_base_fee') is-invalid @enderror" 
-                                           id="pickup_base_fee" name="pickup_base_fee" 
-                                           value="{{ old('pickup_base_fee', $settings['pickup_base_fee']->value ?? 10.00) }}" required>
-                                    @error('pickup_base_fee')
-                                        <div class="invalid-feedback">{{ $message }}</div>
-                                    @enderror
-                                </div>
-                            </div>
-                            <div class="col-md-3">
-                                <div class="mb-3">
-                                    <label for="pickup_rate_per_km" class="form-label">Rate per KM ($)</label>
-                                    <input type="number" step="0.01" min="0" class="form-control @error('pickup_rate_per_km') is-invalid @enderror" 
-                                           id="pickup_rate_per_km" name="pickup_rate_per_km" 
-                                           value="{{ old('pickup_rate_per_km', $settings['pickup_rate_per_km']->value ?? 1.25) }}" required>
-                                    @error('pickup_rate_per_km')
-                                        <div class="invalid-feedback">{{ $message }}</div>
-                                    @enderror
-                                </div>
-                            </div>
-                            <div class="col-md-3">
-                                <div class="mb-3">
-                                    <label for="pickup_min_charge" class="form-label">Min Charge ($)</label>
-                                    <input type="number" step="0.01" min="0" class="form-control @error('pickup_min_charge') is-invalid @enderror" 
-                                           id="pickup_min_charge" name="pickup_min_charge" 
-                                           value="{{ old('pickup_min_charge', $settings['pickup_min_charge']->value ?? 10.00) }}" required>
-                                    @error('pickup_min_charge')
-                                        <div class="invalid-feedback">{{ $message }}</div>
-                                    @enderror
-                                </div>
-                            </div>
-                            <div class="col-md-3">
-                                <div class="mb-3">
-                                    <label for="pickup_max_distance" class="form-label">Max Distance (KM)</label>
-                                    <input type="number" step="1" min="1" class="form-control @error('pickup_max_distance') is-invalid @enderror" 
-                                           id="pickup_max_distance" name="pickup_max_distance" 
-                                           value="{{ old('pickup_max_distance', $settings['pickup_max_distance']->value ?? 90) }}" required>
-                                    @error('pickup_max_distance')
-                                        <div class="invalid-feedback">{{ $message }}</div>
-                                    @enderror
-                                </div>
-                            </div>
-                        </div>
-
-                        <hr>
-
-                        <h5 class="mb-3"><i class="bi bi-fuel-pump"></i> Fuel Adjustment</h5>
-                        <div class="row">
-                            <div class="col-md-4">
-                                <div class="mb-3">
-                                    <label for="fuel_adjustment" class="form-label">Fuel Adjustment Multiplier</label>
-                                    <input type="number" step="0.01" min="0.1" max="5" class="form-control @error('fuel_adjustment') is-invalid @enderror" 
-                                           id="fuel_adjustment" name="fuel_adjustment" 
-                                           value="{{ old('fuel_adjustment', $settings['fuel_adjustment']->value ?? 1.00) }}" required>
-                                    <small class="form-text text-muted">1.00 = normal pricing, 1.15 = 15% increase due to fuel costs, etc.</small>
-                                    @error('fuel_adjustment')
-                                        <div class="invalid-feedback">{{ $message }}</div>
-                                    @enderror
-                                </div>
-                            </div>
-                        </div>
-
-                        <div class="mt-4">
-                            <button type="submit" class="btn btn-primary btn-lg">
-                                <i class="bi bi-save"></i> Save Settings
-                            </button>
-                            <a href="{{ route('admin.dashboard') }}" class="btn btn-secondary btn-lg">Cancel</a>
-                        </div>
-                    </form>
-                </div>
-            </div>
-        </div>
-    </div>
+<div class="flex items-start gap-2.5 px-4 py-3 rounded-panel border text-sm text-ink-2 bg-surface border-line">
+    <x-icon name="info" class="size-4 mt-0.5 shrink-0 text-ink-3" />
+    <p>
+        A fee is <span class="font-semibold">(base + distance × per-km) × fuel adjustment</span>, never less than the
+        minimum charge. The points an order costs is that fee rounded up to the next whole point.
+    </p>
 </div>
+
+<form action="{{ route('admin.settings.update') }}" method="POST" class="flex flex-col gap-4">
+    @csrf
+    @method('PUT')
+
+    @foreach ($groups as $group => $keys)
+        <x-ui.panel :title="$group">
+            <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                @foreach ($keys as $key)
+                    <x-ui.field :label="ucfirst(str_replace('_', ' ', $key))" :name="$key"
+                                :hint="$descriptions[$key] ?? null">
+                        <x-ui.input type="number" :name="$key" step="0.01"
+                                    value="{{ old($key, $settings[$key]->value ?? '') }}" required />
+                    </x-ui.field>
+                @endforeach
+            </div>
+        </x-ui.panel>
+    @endforeach
+
+    <div>
+        <x-ui.button icon="check">Save the settings</x-ui.button>
+    </div>
+</form>
+
+<x-ui.panel title="Recent changes" :count="$history->count()" flush>
+    @if ($history->isEmpty())
+        <x-ui.empty icon="list" title="Nothing has been changed yet"
+                    body="Once a setting is edited, what changed and who changed it is recorded here." />
+    @else
+        <ul class="divide-y divide-line">
+            @foreach ($history as $entry)
+                <li class="px-4 py-3">
+                    <p class="text-xs text-ink-3 tnum">
+                        {{ $entry->created_at->format('j M Y, H:i') }} · {{ $entry->user?->name ?? 'unknown' }}
+                    </p>
+                    <ul class="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                        @foreach ($entry->changes ?? [] as $key => $change)
+                            <li class="tnum">
+                                <span class="text-ink-2">{{ str_replace('_', ' ', $key) }}:</span>
+                                <span class="text-ink-3 line-through">{{ $change['from'] ?? '—' }}</span>
+                                <span class="font-semibold">{{ $change['to'] }}</span>
+                            </li>
+                        @endforeach
+                    </ul>
+                </li>
+            @endforeach
+        </ul>
+    @endif
+</x-ui.panel>
 @endsection

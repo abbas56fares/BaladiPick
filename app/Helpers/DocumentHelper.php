@@ -6,13 +6,10 @@ class DocumentHelper
 {
     /**
      * Get the URL to view a document
-     * 
-     * @param string|null $documentPath
-     * @return string|null
      */
     public static function getDocumentUrl(?string $documentPath): ?string
     {
-        if (!$documentPath) {
+        if (! $documentPath) {
             return null;
         }
 

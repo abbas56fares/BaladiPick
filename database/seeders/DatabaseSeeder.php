@@ -11,24 +11,27 @@ class DatabaseSeeder extends Seeder
 
     /**
      * Seed the application's database.
-     * 
+     *
      * Creates:
-     * - 1 Admin user
-     * - 4 Shop users with shops in Lebanon
-     * - 3 Delivery users (bike, car, pickup)
-     * - 12 Orders (3 per shop, one for each vehicle type)
-     * - Application settings for delivery cost calculation
+     * - 1 admin, 4 shops in Lebanon, 3 drivers (bike, car, pickup)
+     * - 12 orders, 3 per shop, one for each vehicle type
+     * - opening point balances and the ledger rows that explain them
+     * - 3 read-only demo accounts, one per role
+     *
+     * SettingsSeeder runs first and asserts the settings the migrations insert
+     * are present, because everything after it prices orders.
      */
     public function run(): void
     {
-        // Run seeders in order
         $this->call([
+            SettingsSeeder::class,
             UserSeeder::class,
             ShopSeeder::class,
             OrderSeeder::class,
-            SettingsSeeder::class,
+            PointsSeeder::class,
+            DemoSeeder::class,
         ]);
 
-        $this->command->info('Database seeded successfully!');
+        $this->command->info('Database seeded. Every account uses password123; the demo accounts are read-only.');
     }
 }

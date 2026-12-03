@@ -1,712 +1,279 @@
 @extends('layouts.app')
 
-@section('title', 'Delivery Map')
+@section('title', 'Available orders')
 
 @section('content')
-<!-- Order Details Modal -->
-<div class="modal fade" id="orderDetailsModal" tabindex="-1">
-    <div class="modal-dialog modal-lg">
-        <div class="modal-content">
-            <div class="modal-header">
-                <h5 class="modal-title">Order Details</h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-            </div>
-            <div class="modal-body" id="orderDetailsContent">
-                <p class="text-center"><span class="spinner-border spinner-border-sm"></span> Loading...</p>
-            </div>
-            <div class="modal-footer">
-                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
-                <form id="acceptFromModalForm" method="POST" style="display:inline;">
-                    @csrf
-                    <button type="submit" class="btn btn-success">Accept Order</button>
-                </form>
-            </div>
-        </div>
-    </div>
-</div>
+@php $user = auth()->user(); @endphp
 
-<div class="row">
-    <div class="col-12">
-        <h2>Delivery Orders Map</h2>
-        <p class="text-muted">Browse available orders and manage your accepted orders</p>
-    </div>
-</div>
+<x-ui.page-header title="Available orders"
+                  :sub="'Only '.($user->vehicle_type ?? 'your vehicle').' orders within its range are shown.'">
+    <x-slot:actions>
+        <x-ui.button :href="route('delivery.accepted.orders.map')" variant="ghost" icon="pin">My route</x-ui.button>
+        <x-ui.button :href="route('delivery.orders.my')" variant="ghost" icon="list">History</x-ui.button>
+    </x-slot:actions>
+</x-ui.page-header>
 
-<div class="row mt-3">
-    <div class="col-12 col-lg-6">
-        <div class="card">
-            <div class="card-header d-flex justify-content-between align-items-center">
-                <h5 class="mb-0">Your Accepted Orders</h5>
-            </div>
-            <div class="card-body">
-                <div id="accepted-orders-list">
-                    <p class="text-center">Loading your accepted orders...</p>
-                </div>
-            </div>
-        </div>
+@if ($user->isOnCooldown())
+    <div class="flex items-start gap-2.5 px-4 py-3 rounded-panel border text-sm text-crit bg-crit-bg border-crit-line">
+        <x-icon name="clock" class="size-4 mt-0.5 shrink-0" />
+        <p>You are on cooldown until {{ $user->cooldown_all_until->format('H:i') }} and cannot accept orders yet.</p>
     </div>
-    <div class="col-12 col-lg-6">
-        <div class="card">
-            <div class="card-header d-flex justify-content-between align-items-center">
-                <h5 class="mb-0">Available Orders <span id="shop-filter-badge" class="badge bg-info" style="display:none;"></span></h5>
-                <button id="reset-view-btn" class="btn btn-sm btn-secondary" style="display:none;">Clear Filter</button>
-            </div>
-            <div class="card-body">
-                <div id="available-orders-list">
-                    <p class="text-center">Loading available orders...</p>
-                </div>
-            </div>
-        </div>
-    </div>
-</div>
+@endif
 
-<div class="row mt-3">
-    <div class="col-12">
-        <div class="card">
-            <div class="card-header">
-                <h5>Map</h5>
-            </div>
-            <div class="card-body">
-                <div id="orders-map" style="height: 520px; border-radius: 10px; border: 1px solid #dee2e6;"></div>
-                <p class="text-muted mt-2 mb-0" id="orders-map-count">Loading map...</p>
-            </div>
+<div class="grid gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:items-start">
+    <x-ui.panel flush>
+        <div id="jobs-map" class="h-[55vh] min-h-[320px] lg:h-[560px] z-0"></div>
+        <div class="flex flex-wrap items-center gap-3 px-4 py-2.5 border-t border-line">
+            <p id="map-summary" class="text-xs text-ink-3">Loading the map…</p>
+            <button type="button" id="reset-view" hidden
+                    class="ms-auto text-xs font-semibold text-brand hover:text-rail">Show every shop</button>
         </div>
+    </x-ui.panel>
+
+    <div class="flex flex-col gap-4">
+        <x-ui.panel title="Open to you" flush>
+            <div id="available-list" class="divide-y divide-line">
+                <p class="px-4 py-6 text-sm text-ink-2 text-center">Loading…</p>
+            </div>
+        </x-ui.panel>
+
+        <x-ui.panel title="Already yours" flush>
+            <div id="accepted-list" class="divide-y divide-line">
+                <p class="px-4 py-6 text-sm text-ink-2 text-center">Loading…</p>
+            </div>
+        </x-ui.panel>
     </div>
 </div>
 @endsection
 
 @push('styles')
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
-<style>
-    .shop-marker {
-        background: #dc3545;
-        border: 2px solid #fff;
-        width: 24px;
-        height: 24px;
-        border-radius: 4px;
-        box-shadow: 0 2px 6px rgba(0,0,0,0.3);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        font-size: 14px;
-        color: white;
-    }
-    .order-marker {
-        background: #dc3545;
-        border: 2px solid #fff;
-        width: 14px;
-        height: 14px;
-        border-radius: 50%;
-        box-shadow: 0 0 4px rgba(0,0,0,0.3);
-    }
-    .delivery-marker {
-        background: #28a745;
-        border: 2px solid #fff;
-        width: 20px;
-        height: 20px;
-        border-radius: 4px;
-        box-shadow: 0 2px 6px rgba(0,0,0,0.4);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        font-size: 12px;
-        color: white;
-    }
-    .sortable {
-        user-select: none;
-        font-weight: 500;
-    }
-    .sortable:hover {
-        background-color: rgba(0, 0, 0, 0.05);
-    }
-    .sortable.sorted-asc::after {
-        content: ' ↑';
-        color: #0d6efd;
-    }
-    .sortable.sorted-desc::after {
-        content: ' ↓';
-        color: #0d6efd;
-    }
-</style>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
 @endpush
 
 @push('scripts')
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <script>
-document.addEventListener('DOMContentLoaded', function () {
-    const map = L.map('orders-map').setView([31.9539, 35.9106], 7); // regional default
+(function () {
+    const token = document.querySelector('meta[name="csrf-token"]').content;
+    const map = L.map('jobs-map').setView([33.8938, 35.5018], 9);
+
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        attribution: 'Map data © OpenStreetMap contributors'
+        maxZoom: 19,
+        attribution: 'Map data © OpenStreetMap contributors',
     }).addTo(map);
-    const markers = L.layerGroup().addTo(map);
-    const countLabel = document.getElementById('orders-map-count');
-    const shopFilterBadge = document.getElementById('shop-filter-badge');
-    const resetBtn = document.getElementById('reset-view-btn');
 
-    let allData = null;
-    let selectedShop = null;
-    let routeLayer = null;
-    let deliveryMarker = null;
-    let deliveryLocation = null;
+    // featureGroup, not layerGroup: only a featureGroup can report the
+    // bounds the map is fitted to.
+    const pins = L.featureGroup().addTo(map);
+    const summary = document.getElementById('map-summary');
+    const resetButton = document.getElementById('reset-view');
+    const availableList = document.getElementById('available-list');
+    const acceptedList = document.getElementById('accepted-list');
 
-    const shopIcon = L.divIcon({
-        className: 'shop-marker',
-        html: '<i class="bi bi-shop"></i>',
-        iconSize: [24, 24]
-    });
+    const shopIcon = L.divIcon({ className: 'map-pin-shop', iconSize: [22, 22] });
+    const orderIcon = L.divIcon({ className: 'map-pin-order', iconSize: [16, 16] });
+    const selfIcon = L.divIcon({ className: 'map-pin-self', iconSize: [20, 20] });
 
-    const orderDotIcon = L.divIcon({
-        className: 'order-marker',
-        iconSize: [14, 14]
-    });
+    let data = null;
+    let selfMarker = null;
+    let shopFilter = null;
 
-    const deliveryIcon = L.divIcon({
-        className: 'delivery-marker',
-        html: '<i class="bi bi-bicycle"></i>',
-        iconSize: [20, 20]
-    });
+    function escapeHtml(value) {
+        return String(value ?? '').replace(/[&<>"']/g, (c) =>
+            ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
 
-    // Get delivery person's current location
+    function money(value) {
+        return '$' + Number(value || 0).toFixed(2);
+    }
+
+    // The driver's own position is asked for once, not watched, and the map
+    // works perfectly well without it.
     if (navigator.geolocation) {
-        navigator.geolocation.getCurrentPosition(
-            function(position) {
-                deliveryLocation = {
-                    lat: position.coords.latitude,
-                    lng: position.coords.longitude
-                };
-                addDeliveryMarker();
-            },
-            function(error) {
-                console.warn('Geolocation error:', error.message);
-            }
-        );
+        navigator.geolocation.getCurrentPosition(({ coords }) => {
+            selfMarker = L.marker([coords.latitude, coords.longitude], { icon: selfIcon })
+                .bindPopup('<strong>You are here</strong>')
+                .addTo(map);
+        }, () => {}, { timeout: 8000 });
     }
 
-    function addDeliveryMarker() {
-        if (!deliveryLocation) return;
-        
-        if (deliveryMarker) {
-            map.removeLayer(deliveryMarker);
-        }
-        
-        deliveryMarker = L.marker([deliveryLocation.lat, deliveryLocation.lng], { icon: deliveryIcon })
-            .bindPopup('<strong>Your Location</strong><br><small>Current position</small>')
-            .addTo(map);
-    }
-
-    function drawRouteTo(targetLat, targetLng) {
-        if (!deliveryLocation) {
-            countLabel.textContent = 'Enable location to draw path.';
-            return;
-        }
-
-        // Clear previous route
-        if (routeLayer) {
-            map.removeLayer(routeLayer);
-        }
-
-        const startLat = deliveryLocation.lat;
-        const startLng = deliveryLocation.lng;
-
-        // Try OSRM routing API for street path
-        const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${startLng},${startLat};${targetLng},${targetLat}?overview=full&geometries=geojson`;
-
-        fetch(osrmUrl)
-            .then(res => res.json())
-            .then(data => {
-                if (data && data.routes && data.routes.length > 0) {
-                    const geometry = data.routes[0].geometry; // GeoJSON LineString
-                    const feature = {
-                        type: 'Feature',
-                        properties: {},
-                        geometry
-                    };
-                    routeLayer = L.geoJSON(feature, {
-                        style: { color: '#0d6efd', weight: 4, opacity: 0.9 }
-                    }).addTo(map);
-
-                    const bounds = routeLayer.getBounds();
-                    if (bounds && bounds.isValid()) {
-                        map.fitBounds(bounds.pad(0.2));
-                    }
-                } else {
-                    // Fallback: straight line
-                    routeLayer = L.polyline([[startLat, startLng], [targetLat, targetLng]], {
-                        color: '#0d6efd',
-                        weight: 4,
-                        opacity: 0.85
-                    }).addTo(map);
-                    const bounds = routeLayer.getBounds();
-                    if (bounds && bounds.isValid()) {
-                        map.fitBounds(bounds.pad(0.2));
-                    }
-                }
-            })
-            .catch(() => {
-                // Fallback on error
-                routeLayer = L.polyline([[startLat, startLng], [targetLat, targetLng]], {
-                    color: '#0d6efd',
-                    weight: 4,
-                    opacity: 0.85
-                }).addTo(map);
-                const bounds = routeLayer.getBounds();
-                if (bounds && bounds.isValid()) {
-                    map.fitBounds(bounds.pad(0.2));
-                }
-            });
-    }
-
-    resetBtn.addEventListener('click', function() {
-        selectedShop = null;
-        if (allData) {
-            renderAcceptedTable(allData.acceptedOrders || []); // Show accepted orders
-            renderAvailableTable(allData.orders); // Show available orders
-            renderMap(allData.shops, allData.orders);
-            shopFilterBadge.style.display = 'none';
-            resetBtn.style.display = 'none';
-            addDeliveryMarker(); // Re-add delivery marker
-        }
-    });
-
-    function renderAcceptedTable(orders) {
-        const container = document.getElementById('accepted-orders-list');
-        if (!orders || orders.length === 0) {
-            container.innerHTML = '<p class="text-muted text-center">You have not accepted any orders yet. <br><strong>Click on order icons on the map to accept them.</strong></p>';
-            return;
-        }
-        let html = '<div class="table-responsive"><table class="table table-hover table-sm sortable-table">';
-        html += '<thead><tr>';
-        html += '<th class="sortable" data-column="shop">Shop <i class="bi bi-arrow-down-up"></i></th>';
-        html += '<th class="sortable" data-column="client">Client <i class="bi bi-arrow-down-up"></i></th>';
-        html += '<th class="sortable" data-column="vehicle">Vehicle <i class="bi bi-arrow-down-up"></i></th>';
-        html += '<th class="sortable" data-column="profit">Profit <i class="bi bi-arrow-down-up"></i></th>';
-        html += '<th class="sortable" data-column="status">Status <i class="bi bi-arrow-down-up"></i></th>';
-        html += '<th>Action</th>';
-        html += '</tr></thead><tbody>';
-        orders.forEach(order => {
-            html += '<tr>';
-            html += `<td>${order.shop ? order.shop.shop_name : 'N/A'}</td>`;
-            html += `<td>${order.client_name}</td>`;
-            html += `<td><span class="badge bg-secondary">${order.vehicle_type}</span></td>`;
-            html += `<td>$${parseFloat(order.profit).toFixed(2)}</td>`;
-            const statusBadge = order.status === 'pending' ? 'warning' : (order.status === 'in_transit' ? 'info' : 'success');
-            const statusText = order.status.replace('_', ' ');
-            html += `<td><span class="badge bg-${statusBadge}">${statusText}</span></td>`;
-            html += `<td><a href="/delivery/orders/${order.id}" class="btn btn-sm btn-primary">View</a></td>`;
-            html += '</tr>';
-        });
-        html += '</tbody></table></div>';
-        container.innerHTML = html;
-        attachSortListeners(container);
-    }
-
-    function renderAvailableTable(orders) {
-        const container = document.getElementById('available-orders-list');
-        if (!orders || orders.length === 0) {
-            container.innerHTML = '<p class="text-muted text-center">No available orders at the moment.</p>';
-            return;
-        }
-        let html = '<div class="table-responsive"><table class="table table-hover table-sm sortable-table">';
-        html += '<thead><tr>';
-        html += '<th class="sortable" data-column="shop">Shop <i class="bi bi-arrow-down-up"></i></th>';
-        html += '<th class="sortable" data-column="client">Client <i class="bi bi-arrow-down-up"></i></th>';
-        html += '<th class="sortable" data-column="vehicle">Vehicle <i class="bi bi-arrow-down-up"></i></th>';
-        html += '<th class="sortable" data-column="profit">Profit <i class="bi bi-arrow-down-up"></i></th>';
-        html += '<th>Actions</th>';
-        html += '</tr></thead><tbody>';
-        orders.forEach(order => {
-            html += '<tr>';
-            html += `<td>${order.shop ? order.shop.shop_name : 'N/A'}</td>`;
-            html += `<td>${order.client_name}</td>`;
-            html += `<td><span class="badge bg-secondary">${order.vehicle_type}</span></td>`;
-            html += `<td>$${parseFloat(order.profit).toFixed(2)}</td>`;
-            html += `<td>
-                <button class="btn btn-sm btn-info me-1" onclick="window.showOrderDetailsModal(${order.id})">
-                    <i class="bi bi-eye"></i> View
+    function acceptForm(id, label) {
+        return `
+            <form method="POST" action="/delivery/orders/${id}/accept" class="contents">
+                <input type="hidden" name="_token" value="${token}">
+                <button class="inline-flex items-center justify-center min-h-9 px-3 text-xs font-semibold
+                               rounded-control border bg-brand text-white border-brand hover:bg-rail-active">
+                    ${label}
                 </button>
-                <form action="/delivery/orders/${order.id}/accept" method="POST" style="display:inline;">
-                    <input type="hidden" name="_token" value="{{ csrf_token() }}">
-                    <button type="submit" class="btn btn-sm btn-success">Accept</button>
-                </form>
-            </td>`;
-            html += '</tr>';
-        });
-        html += '</tbody></table></div>';
-        container.innerHTML = html;
-        attachSortListeners(container);
+            </form>`;
     }
 
-    function renderTable(orders, isAccepted = false) {
-        if (isAccepted) {
-            renderAcceptedTable(orders);
-        } else {
-            renderAvailableTable(orders);
-        }
-    }
+    function renderAvailable(input) {
+        // Tolerate either an array or a keyed object: a JSON shape change
+        // should not blank the screen.
+        const orders = Array.isArray(input) ? input : Object.values(input ?? {});
 
-    function attachSortListeners(container) {
-        const headers = container.querySelectorAll('.sortable');
-        headers.forEach(header => {
-            header.style.cursor = 'pointer';
-            header.addEventListener('click', function() {
-                const column = this.getAttribute('data-column');
-                const table = container.querySelector('table');
-                const tbody = table.querySelector('tbody');
-                const rows = Array.from(tbody.querySelectorAll('tr'));
-                
-                // Determine sort direction
-                let isAsc = true;
-                if (this.classList.contains('sorted-asc')) {
-                    isAsc = false;
-                    this.classList.remove('sorted-asc');
-                    this.classList.add('sorted-desc');
-                } else {
-                    this.classList.remove('sorted-desc');
-                    this.classList.add('sorted-asc');
-                }
-                
-                // Clear other headers
-                container.querySelectorAll('.sortable').forEach(h => {
-                    if (h !== this) {
-                        h.classList.remove('sorted-asc', 'sorted-desc');
-                    }
-                });
-                
-                // Sort rows
-                rows.sort((a, b) => {
-                    let aVal, bVal;
-                    const colIndex = Array.from(a.cells).findIndex(cell => {
-                        const header = container.querySelector(`[data-column="${column}"]`);
-                        return Array.from(header.parentElement.cells).indexOf(header) === Array.from(a.cells).indexOf(cell);
-                    });
-                    
-                    if (column === 'profit' || column === 'id') {
-                        aVal = parseFloat(a.cells[colIndex].textContent.replace('$', '').replace('#', '')) || 0;
-                        bVal = parseFloat(b.cells[colIndex].textContent.replace('$', '').replace('#', '')) || 0;
-                        return isAsc ? aVal - bVal : bVal - aVal;
-                    } else {
-                        aVal = a.cells[colIndex].textContent.toLowerCase();
-                        bVal = b.cells[colIndex].textContent.toLowerCase();
-                        return isAsc ? aVal.localeCompare(bVal) : bVal.localeCompare(aVal);
-                    }
-                });
-                
-                // Re-render sorted rows
-                rows.forEach(row => tbody.appendChild(row));
-            });
-        });
-    }
-
-    function renderMap(shops, availableOrders) {
-        markers.clearLayers();
-        if (!shops || shops.length === 0) {
-            countLabel.textContent = 'No shops with available orders.';
+        if (!orders.length) {
+            availableList.innerHTML = '<p class="px-4 py-6 text-sm text-ink-2 text-center">Nothing available for your vehicle right now.</p>';
             return;
         }
-        
-        let totalOrders = 0;
-        shops.forEach(shop => {
-            if (!shop.latitude || !shop.longitude) return;
-            totalOrders += shop.available_orders_count;
-            
-            let popupContent = `
-                <strong>${shop.shop_name}</strong><br>
-                <small><i class="bi bi-telephone"></i> ${shop.shop_phone}</small><br>
-                <span class="badge bg-danger mt-1">${shop.available_orders_count} Available Order${shop.available_orders_count > 1 ? 's' : ''}</span><br>
-                <button class="btn btn-sm btn-primary mt-2" onclick="window.showShopOrders(${shop.shop_id})">View Orders</button>
-            `;
-            
-            const marker = L.marker([shop.latitude, shop.longitude], { icon: shopIcon })
-                .bindPopup(popupContent)
-                .on('click', function() {
-                    drawRouteTo(shop.latitude, shop.longitude);
-                });
-            markers.addLayer(marker);
-        });
 
-        // Add order markers
-        if (availableOrders && availableOrders.length > 0) {
-            availableOrders.forEach(order => {
-                if (!order.client_lat || !order.client_lng) return;
-                
-                const marker = L.marker([order.client_lat, order.client_lng], { icon: orderDotIcon })
-                    .bindPopup(`
-                        <strong>Order #${order.id}</strong><br>
-                        Client: ${order.client_name}<br>
-                        Phone: ${order.client_phone}<br>
-                        Shop: ${order.shop.shop_name}<br>
-                        Vehicle: ${order.vehicle_type}<br>
-                        Distance: ${order.distance_km ? order.distance_km + ' km' : 'N/A'}<br>
-                        Your Profit: $${parseFloat(order.profit).toFixed(2)}<br>
-                        <div class="mt-2 d-flex gap-2">
-                            <button class="btn btn-sm btn-info flex-grow-1" onclick="window.showOrderDetailsModal(${order.id})">
-                                <i class="bi bi-eye"></i> View Details
-                            </button>
-                            <button class="btn btn-sm btn-success flex-grow-1" onclick="window.acceptOrderFromMap(${order.id})">Accept</button>
-                        </div>
-                    `)
-                    .on('click', function() {
-                        drawRouteTo(order.client_lat, order.client_lng);
-                    });
-                markers.addLayer(marker);
-            });
-        }
-        
-        const bounds = markers.getBounds();
-        if (bounds && bounds.isValid()) {
-            map.fitBounds(bounds.pad(0.2));
-        }
-        countLabel.textContent = `${shops.length} shop${shops.length > 1 ? 's' : ''} with ${totalOrders} available order${totalOrders > 1 ? 's' : ''}.`;
-        
-        addDeliveryMarker(); // Keep delivery marker visible
+        availableList.innerHTML = orders.map((order) => `
+            <div class="px-4 py-3 flex flex-wrap items-center gap-3">
+                <div class="min-w-0 flex-1">
+                    <p class="text-sm font-semibold truncate">${escapeHtml(order.shop ? order.shop.shop_name : 'Unknown shop')}</p>
+                    <p class="text-xs text-ink-3 truncate">
+                        #${order.id} · ${escapeHtml(order.client_name)} · ${order.distance_km ?? '?'} km
+                    </p>
+                </div>
+                <p class="text-sm font-bold tnum">${money(order.delivery_cost)}</p>
+                ${acceptForm(order.id, 'Accept')}
+            </div>
+        `).join('');
     }
 
-    function renderShopOrders(shop, availableOrders) {
-        // Clear existing markers and re-render all shops + only this shop's orders
-        markers.clearLayers();
-        
-        // Re-add all shop markers
-        if (allData && allData.shops) {
-            allData.shops.forEach(s => {
-                if (!s.latitude || !s.longitude) return;
-                
-                let popupContent = `
-                    <strong>${s.shop_name}</strong><br>
-                    <small><i class="bi bi-telephone"></i> ${s.shop_phone}</small><br>
-                    <span class="badge bg-danger mt-1">${s.available_orders_count} Available Order${s.available_orders_count > 1 ? 's' : ''}</span><br>
-                    <button class="btn btn-sm btn-primary mt-2" onclick="window.showShopOrders(${s.shop_id})">View Orders</button>
-                `;
-                
-                const marker = L.marker([s.latitude, s.longitude], { icon: shopIcon })
-                    .bindPopup(popupContent)
-                    .on('click', function() {
-                        drawRouteTo(s.latitude, s.longitude);
-                    });
-                markers.addLayer(marker);
-            });
+    function renderAccepted(input) {
+        const orders = Array.isArray(input) ? input : Object.values(input ?? {});
+
+        if (!orders.length) {
+            acceptedList.innerHTML = '<p class="px-4 py-6 text-sm text-ink-2 text-center">You have not accepted anything yet.</p>';
+            return;
         }
-        
-        // Add order markers ONLY for the selected shop
-        const shopOrdersFiltered = availableOrders.filter(o => o.shop_id === shop.shop_id);
-        shopOrdersFiltered.forEach(order => {
+
+        const labels = { pending: 'Collect from the shop', in_transit: 'Out for delivery' };
+
+        acceptedList.innerHTML = orders.map((order) => `
+            <a href="/delivery/orders/${order.id}" class="block px-4 py-3 hover:bg-sunken">
+                <span class="flex items-center gap-2">
+                    <span class="text-sm font-semibold truncate">${escapeHtml(order.shop ? order.shop.shop_name : '')}</span>
+                    <span class="ms-auto text-sm font-bold tnum shrink-0">${money(order.delivery_cost)}</span>
+                </span>
+                <span class="block text-xs text-ink-3 truncate">
+                    #${order.id} · ${escapeHtml(labels[order.status] || order.status)} · ${escapeHtml(order.client_name)}
+                </span>
+            </a>
+        `).join('');
+    }
+
+    function renderMap() {
+        pins.clearLayers();
+
+        if (!data) return;
+
+        const shops = Array.isArray(data.shops) ? data.shops : Object.values(data.shops ?? {});
+        const allOrders = Array.isArray(data.orders) ? data.orders : Object.values(data.orders ?? {});
+        const orders = allOrders.filter((order) => !shopFilter || order.shop_id === shopFilter);
+
+        shops.forEach((shop) => {
+            if (!shop.latitude || !shop.longitude) return;
+
+            L.marker([shop.latitude, shop.longitude], { icon: shopIcon })
+                .bindPopup(`
+                    <strong>${escapeHtml(shop.shop_name)}</strong><br>
+                    ${escapeHtml(shop.shop_phone || '')}<br>
+                    ${shop.available_orders_count} order(s) waiting<br>
+                    <button type="button" data-shop="${shop.shop_id}">Show only this shop</button>
+                `)
+                .addTo(pins);
+        });
+
+        orders.forEach((order) => {
             if (!order.client_lat || !order.client_lng) return;
-            
-            const marker = L.marker([order.client_lat, order.client_lng], { icon: orderDotIcon })
+
+            L.marker([order.client_lat, order.client_lng], { icon: orderIcon })
                 .bindPopup(`
                     <strong>Order #${order.id}</strong><br>
-                    Client: ${order.client_name}<br>
-                    Phone: ${order.client_phone}<br>
-                    Vehicle: ${order.vehicle_type}<br>
-                    Profit: $${parseFloat(order.profit).toFixed(2)}<br>
-                    <button class="btn btn-sm btn-success mt-2" onclick="window.acceptOrderFromMap(${order.id})">Accept Order</button>
+                    ${escapeHtml(order.client_name)}<br>
+                    ${order.distance_km ?? '?'} km · ${money(order.delivery_cost)}<br>
+                    <form method="POST" action="/delivery/orders/${order.id}/accept">
+                        <input type="hidden" name="_token" value="${token}">
+                        <button>Accept this order</button>
+                    </form>
                 `)
-                .on('click', function() {
-                    drawRouteTo(order.client_lat, order.client_lng);
-                });
-            markers.addLayer(marker);
+                .addTo(pins);
         });
 
-        // Highlight the selected shop
-        if (shop.latitude && shop.longitude) {
-            const bounds = L.latLngBounds(
-                [[shop.latitude, shop.longitude]],
-                shopOrdersFiltered.length > 0 
-                    ? shopOrdersFiltered.map(o => [o.client_lat, o.client_lng])
-                    : []
-            );
-            
-            if (bounds.isValid()) {
-                map.fitBounds(bounds.pad(0.2));
-            }
+        const bounds = pins.getBounds();
+        if (bounds.isValid()) {
+            map.fitBounds(bounds.pad(0.25));
         }
-        
-        const orderCount = shopOrdersFiltered.length;
-        countLabel.textContent = `Showing ${orderCount} order${orderCount > 1 ? 's' : ''} from ${shop.shop_name} | All shops still visible`;
-        shopFilterBadge.textContent = shop.shop_name;
-        shopFilterBadge.style.display = 'inline-block';
-        resetBtn.style.display = 'inline-block';
-        
-        addDeliveryMarker(); // Keep delivery marker visible
+
+        const totalWaiting = shops.reduce((sum, shop) => sum + (shop.available_orders_count || 0), 0);
+
+        summary.textContent = shopFilter
+            ? orders.length + ' order(s) from the shop you picked. Every shop is still pinned.'
+            : shops.length + ' shop(s) with ' + totalWaiting + ' order(s) waiting.';
+
+        resetButton.hidden = !shopFilter;
     }
 
-    window.showShopOrders = function(shopId) {
-        if (!allData) return;
-        
-        selectedShop = allData.shops.find(s => s.shop_id === shopId);
-        if (!selectedShop) return;
-        
-        // Filter orders for this shop
-        const shopOrders = allData.orders.filter(o => o.shop_id === shopId);
-        renderAvailableTable(shopOrders); // Show filtered available orders
-        renderShopOrders(selectedShop, allData.orders);
-    };
+    // Popups are injected by Leaflet outside our markup, so the filter button
+    // inside one is handled by delegation.
+    map.getContainer().addEventListener('click', (event) => {
+        const shopId = event.target.closest('[data-shop]')?.dataset.shop;
 
-    window.showOrderDetailsModal = function(orderId) {
-        const modal = new bootstrap.Modal(document.getElementById('orderDetailsModal'));
-        const contentDiv = document.getElementById('orderDetailsContent');
-        const acceptForm = document.getElementById('acceptFromModalForm');
-        
-        acceptForm.action = `/delivery/orders/${orderId}/accept`;
-        
-        // Fetch from the available orders API endpoint instead
-        fetch(`{{ route("delivery.orders.available") }}`)
-            .then(response => {
-                if (!response.ok) throw new Error('Failed to load orders');
-                return response.json();
-            })
-            .then(data => {
-                // Find the order from the available orders
-                const order = data.orders.find(o => o.id === orderId);
-                if (!order) throw new Error('Order not found');
-                
-                const statusBadgeColor = order.status === 'pending' ? 'warning' : order.status === 'accepted' ? 'info' : 'success';
-                const html = `
-                    <div class="row mb-3">
-                        <div class="col-md-6">
-                            <h6 class="text-muted">Order ID</h6>
-                            <p class="fw-bold">#${order.id}</p>
-                        </div>
-                        <div class="col-md-6">
-                            <h6 class="text-muted">Status</h6>
-                            <p><span class="badge bg-${statusBadgeColor}">${order.status}</span></p>
-                        </div>
-                    </div>
-                    <div class="row mb-3">
-                        <div class="col-md-6">
-                            <h6 class="text-muted">Client Name</h6>
-                            <p>${order.client_name}</p>
-                        </div>
-                        <div class="col-md-6">
-                            <h6 class="text-muted">Client Phone</h6>
-                            <p><a href="tel:${order.client_phone}">${order.client_phone}</a></p>
-                        </div>
-                    </div>
-                    <div class="row mb-3">
-                        <div class="col-md-6">
-                            <h6 class="text-muted">Shop</h6>
-                            <p>${order.shop ? order.shop.shop_name : 'N/A'}</p>
-                        </div>
-                        <div class="col-md-6">
-                            <h6 class="text-muted">Vehicle Type</h6>
-                            <p><span class="badge bg-secondary">${order.vehicle_type}</span></p>
-                        </div>
-                    </div>
-                    ${order.order_contents ? `<div class="row mb-3"><div class="col-12"><h6 class="text-muted">Order Contents</h6><p style="white-space: pre-wrap; max-height: 100px; overflow-y: auto; background-color: #f8f9fa; padding: 8px; border-radius: 4px;">${order.order_contents}</p></div></div>` : ''}
-                    <div class="row mb-3">
-                        <div class="col-md-6">
-                            <h6 class="text-muted">Order Price</h6>
-                            <p>$${order.order_price ? parseFloat(order.order_price).toFixed(2) : '0.00'}</p>
-                        </div>
-                        <div class="col-md-6">
-                            <h6 class="text-muted">Distance</h6>
-                            <p>${order.distance_km ? parseFloat(order.distance_km).toFixed(2) + ' km' : 'N/A'}</p>
-                        </div>
-                    </div>
-                    <div class="row mb-3">
-                        <div class="col-md-6">
-                            <h6 class="text-muted">Delivery Fee</h6>
-                            <p>$${order.delivery_cost ? parseFloat(order.delivery_cost).toFixed(2) : '0.00'}</p>
-                        </div>
-                        <div class="col-md-6">
-                            <h6 class="text-muted">Your Profit</h6>
-                            <p class="fw-bold text-success">$${parseFloat(order.profit).toFixed(2)}</p>
-                        </div>
-                    </div>
-                    <div class="row mb-3">
-                        <div class="col-12">
-                            <h6 class="text-muted">Delivery Location</h6>
-                            <p>${order.client_address || 'N/A'}</p>
-                        </div>
-                    </div>
-                    ${order.special_instructions ? `<div class="row mb-3"><div class="col-12"><h6 class="text-muted">Special Instructions</h6><p>${order.special_instructions}</p></div></div>` : ''}
-                    <div class="row"><div class="col-12"><h6 class="text-muted">Created At</h6><p>${new Date(order.created_at).toLocaleString()}</p></div></div>
-                `;
-                contentDiv.innerHTML = html;
-            })
-            .catch(error => {
-                contentDiv.innerHTML = `<p class="text-danger">Error loading order details: ${error.message}</p>`;
-            });
-        
-        modal.show();
-    };
+        if (shopId) {
+            shopFilter = Number(shopId);
+            const forShop = (Array.isArray(data.orders) ? data.orders : Object.values(data.orders ?? {}))
+                .filter((order) => order.shop_id === shopFilter);
+            renderAvailable(forShop);
+            renderMap();
+        }
+    });
 
-    window.acceptOrderFromMap = function(orderId) {
-        if (!confirm('Accept this order?')) return;
-        
-        const form = document.createElement('form');
-        form.method = 'POST';
-        form.action = `/delivery/orders/${orderId}/accept`;
-        
-        const token = document.createElement('input');
-        token.type = 'hidden';
-        token.name = '_token';
-        token.value = '{{ csrf_token() }}';
-        
-        form.appendChild(token);
-        document.body.appendChild(form);
-        form.submit();
-    };
+    resetButton.addEventListener('click', () => {
+        shopFilter = null;
+        renderAvailable(data?.orders ?? []);
+        renderMap();
+    });
 
-    function loadAvailableOrders() {
-        fetch('{{ route("delivery.orders.available") }}')
-            .then(response => {
-                if (!response.ok) {
-                    throw new Error('Network response was not ok: ' + response.status);
+    function loadAvailable() {
+        return fetch(@json(route('delivery.orders.available')), { headers: { Accept: 'application/json' } })
+            .then((response) => response.json())
+            .then((payload) => {
+                data = payload;
+
+                if (payload.message) {
+                    summary.textContent = payload.message;
                 }
-                return response.json();
+
+                const list = Array.isArray(payload.orders) ? payload.orders : Object.values(payload.orders ?? {});
+
+                renderAvailable(shopFilter
+                    ? list.filter((order) => order.shop_id === shopFilter)
+                    : list);
+                renderMap();
             })
-            .then(data => {
-                allData = data;
-                // Render available orders table
-                renderAvailableTable(data.orders);
-                // Render map with available orders
-                renderMap(data.shops, data.orders);
-            })
-            .catch(error => {
-                console.error('Error loading available orders:', error);
-                countLabel.textContent = 'Could not load map data.';
+            .catch((error) => {
+                console.error(error);
+                summary.textContent = 'Could not load the map. Reload the page to try again.';
+                availableList.innerHTML = '<p class="px-4 py-6 text-sm text-crit text-center">Could not load available orders.</p>';
             });
     }
 
-    function loadAcceptedOrders() {
-        fetch('{{ route("delivery.orders.accepted") }}', {
-            credentials: 'same-origin',
-            headers: {
-                'Accept': 'application/json',
-                'X-Requested-With': 'XMLHttpRequest'
-            }
+    function loadAccepted() {
+        return fetch(@json(route('delivery.orders.accepted')), {
+            headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
         })
-            .then(response => {
-                if (!response.ok) {
-                    throw new Error('HTTP ' + response.status + ': ' + response.statusText);
-                }
-                return response.json();
-            })
-            .then(data => {
-                if (data && data.orders !== undefined) {
-                    renderAcceptedTable(data.orders); // Show accepted orders in separate table
-                } else {
-                    console.error('Invalid data structure:', data);
-                    document.getElementById('accepted-orders-list').innerHTML = '<p class="text-warning text-center">Invalid response format.</p>';
-                }
-            })
-            .catch(error => {
-                console.error('Error loading accepted orders:', error);
-                document.getElementById('orders-list').innerHTML = '<p class="text-danger text-center">Error: ' + error.message + '</p>';
+            .then((response) => response.json())
+            .then((payload) => renderAccepted(payload.orders))
+            .catch((error) => {
+                console.error(error);
+                acceptedList.innerHTML = '<p class="px-4 py-6 text-sm text-crit text-center">Could not load your orders.</p>';
             });
     }
 
-    // Load accepted orders first, then available orders after a short delay
-    loadAcceptedOrders();
-    setTimeout(() => {
-        loadAvailableOrders();
-    }, 500);
-    
-    // Refresh every 5 seconds for real-time updates
-    setInterval(() => {
-        loadAcceptedOrders();
-        loadAvailableOrders();
-    }, 5000);
-});
+    loadAvailable();
+    loadAccepted();
+
+    // Fifteen seconds: fresh enough to catch a new job, and a tenth of what the
+    // endpoint's rate limit allows. The previous version polled every five.
+    window.setInterval(() => {
+        loadAvailable();
+        loadAccepted();
+    }, 15000);
+})();
 </script>
 @endpush
