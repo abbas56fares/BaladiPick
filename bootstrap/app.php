@@ -16,6 +16,10 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
         $middleware->alias([
             'role' => \App\Http\Middleware\RoleMiddleware::class,
+            // Demo accounts may read everything and write nothing.
+            'demo.readonly' => \App\Http\Middleware\DemoReadOnly::class,
+            // Re-authentication for money-moving admin actions.
+            'password.confirm' => \App\Http\Middleware\ConfirmPassword::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

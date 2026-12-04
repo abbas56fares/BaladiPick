@@ -1,134 +1,124 @@
 @extends('layouts.app')
 
-@section('title', 'My Orders Map')
+@section('title', 'Order map')
 
 @section('content')
-<div class="row">
-    <div class="col-12 d-flex justify-content-between align-items-center mb-3">
-        <div>
-            <h2>My Orders Map</h2>
-            <p class="text-muted mb-0">View your shop's orders on the map - delivery destinations shown as markers.</p>
-        </div>
-        <div>
-            <a href="{{ route('shop.orders') }}" class="btn btn-secondary">Back to Orders</a>
-        </div>
-    </div>
-</div>
+<x-ui.page-header title="Where your orders are"
+                  sub="Every order still in progress, pinned at its delivery address.">
+    <x-slot:actions>
+        <x-ui.button :href="route('shop.orders')" variant="ghost" icon="list">List view</x-ui.button>
+        <x-ui.button :href="route('shop.orders.create')" icon="plus">New order</x-ui.button>
+    </x-slot:actions>
+</x-ui.page-header>
 
-<div class="row">
-    <div class="col-12">
-        <div class="card">
-            <div class="card-body">
-                <!-- Shop Location (Static) -->
-                <div class="mb-2">
-                    <strong>Your Shop:</strong> {{ $shop->shop_name }} 
-                    <span class="text-muted">({{ $shop->latitude }}, {{ $shop->longitude }})</span>
-                </div>
-                <div id="orders-map" style="height: 520px; border-radius: 10px; border: 1px solid #dee2e6;"></div>
-                <p class="text-muted mt-2 mb-0" id="orders-count">Loading your orders...</p>
-            </div>
+<div class="grid gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] lg:items-start">
+    <x-ui.panel flush>
+        <div id="shop-orders-map" class="h-[55vh] min-h-[340px] lg:h-[620px] z-0"></div>
+    </x-ui.panel>
+
+    <x-ui.panel title="In progress" flush>
+        <div id="order-list" class="divide-y divide-line">
+            <p class="px-4 py-6 text-sm text-ink-2 text-center">Loading…</p>
         </div>
-    </div>
+    </x-ui.panel>
 </div>
 @endsection
 
 @push('styles')
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
-<style>
-    .order-marker-available { background: #dc3545; border: 2px solid #fff; width: 16px; height: 16px; border-radius: 50%; box-shadow: 0 0 4px rgba(0,0,0,0.3); }
-    .order-marker-pending { background: #ffc107; border: 2px solid #fff; width: 16px; height: 16px; border-radius: 50%; box-shadow: 0 0 4px rgba(0,0,0,0.3); }
-    .order-marker-transit { background: #0dcaf0; border: 2px solid #fff; width: 16px; height: 16px; border-radius: 50%; box-shadow: 0 0 4px rgba(0,0,0,0.3); }
-    .shop-marker { background: #198754; border: 2px solid #fff; width: 20px; height: 20px; border-radius: 50%; box-shadow: 0 0 6px rgba(0,0,0,0.4); }
-</style>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
 @endpush
 
 @push('scripts')
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <script>
-document.addEventListener('DOMContentLoaded', function () {
-    const shopLat = {{ $shop->latitude }};
-    const shopLng = {{ $shop->longitude }};
-    
-    const map = L.map('orders-map').setView([shopLat, shopLng], 12);
+(function () {
+    const shop = { lat: @json((float) $shop->latitude), lng: @json((float) $shop->longitude) };
+    const map = L.map('shop-orders-map').setView([shop.lat || 33.8938, shop.lng || 35.5018], 12);
+
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        attribution: 'Map data © OpenStreetMap contributors'
+        maxZoom: 19,
+        attribution: 'Map data © OpenStreetMap contributors',
     }).addTo(map);
 
-    // Add shop marker (green)
-    const shopIcon = L.divIcon({
-        className: 'shop-marker',
-        iconSize: [20, 20]
-    });
-    L.marker([shopLat, shopLng], { icon: shopIcon })
-        .bindPopup('<strong>{{ $shop->shop_name }}</strong><br>Your Shop Location')
-        .addTo(map);
+    // featureGroup, not layerGroup: only a featureGroup can report the
+    // bounds the map is fitted to.
+    const pins = L.featureGroup().addTo(map);
+    const list = document.getElementById('order-list');
 
-    const markers = L.layerGroup().addTo(map);
-    const countLabel = document.getElementById('orders-count');
-
-    function getOrderIcon(status) {
-        const className = status === 'available' ? 'order-marker-available' : 
-                         status === 'pending' ? 'order-marker-pending' : 
-                         'order-marker-transit';
-        return L.divIcon({
-            className: className,
-            iconSize: [16, 16]
-        });
+    if (shop.lat && shop.lng) {
+        L.marker([shop.lat, shop.lng], { icon: L.divIcon({ className: 'map-pin-shop', iconSize: [22, 22] }) })
+            .bindPopup('<strong>{{ addslashes($shop->shop_name) }}</strong>')
+            .addTo(map);
     }
 
-    function loadOrders() {
-        fetch('{{ route('shop.orders.map.data') }}')
-            .then(r => r.json())
-            .then(data => {
-                markers.clearLayers();
-                if (!Array.isArray(data) || data.length === 0) {
-                    countLabel.textContent = 'No active orders right now.';
-                    return;
-                }
+    const statusLabels = {
+        available: 'Waiting for a driver',
+        pending: 'Driver assigned',
+        in_transit: 'In transit',
+    };
 
-                const statusColors = {
-                    available: 'Available (Red)',
-                    pending: 'Pending Pickup (Yellow)',
-                    in_transit: 'In Transit (Blue)'
-                };
+    function escapeHtml(value) {
+        return String(value ?? '').replace(/[&<>"']/g, (c) =>
+            ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
 
-                data.forEach(order => {
-                    if (!order.lat || !order.lng) return;
-                    const marker = L.marker([order.lat, order.lng], { icon: getOrderIcon(order.status) })
-                        .bindPopup(`
-                            <strong>Order #${order.id}</strong><br>
-                            Client: ${order.client_name}<br>
-                            Phone: ${order.client_phone}<br>
-                            Status: ${order.status}<br>
-                            ${order.delivery ? 'Delivery: ' + order.delivery + '<br>' : ''}
-                            Vehicle: ${order.vehicle_type}<br>
-                            Profit: $${order.profit.toFixed(2)}<br>
-                            <a href="/shop/orders/${order.id}" class="btn btn-sm btn-info mt-1">View Details</a>
-                        `);
-                    markers.addLayer(marker);
-                });
+    function render(input) {
+        const orders = Array.isArray(input) ? input : Object.values(input ?? {});
 
-                countLabel.innerHTML = `${data.length} active order(s). 
-                    <span class="ms-2">🔴 Available</span> 
-                    <span class="ms-2">🟡 Pending Pickup</span> 
-                    <span class="ms-2">🔵 In Transit</span>`;
+        pins.clearLayers();
 
-                // Fit bounds to show shop + all orders
-                const allMarkers = [L.marker([shopLat, shopLng])];
-                markers.eachLayer(m => allMarkers.push(m));
-                if (allMarkers.length > 1) {
-                    const group = L.featureGroup(allMarkers);
-                    map.fitBounds(group.getBounds().pad(0.2));
-                }
-            })
-            .catch(() => {
-                countLabel.textContent = 'Could not load orders. Please refresh.';
+        if (!orders.length) {
+            list.innerHTML = '<p class="px-4 py-6 text-sm text-ink-2 text-center">Nothing in progress right now.</p>';
+            return;
+        }
+
+        list.innerHTML = orders.map((order) => `
+            <a href="/shop/orders/${order.id}" class="block px-4 py-3 hover:bg-sunken">
+                <span class="flex items-center gap-2">
+                    <span class="font-semibold text-sm">${escapeHtml(order.client_name)}</span>
+                    <span class="ms-auto text-xs text-ink-3 tnum">#${order.id}</span>
+                </span>
+                <span class="block text-xs text-ink-2">${escapeHtml(statusLabels[order.status] || order.status)}${
+                    order.delivery ? ' · ' + escapeHtml(order.delivery) : ''}</span>
+            </a>
+        `).join('');
+
+        orders.forEach((order) => {
+            if (!order.lat || !order.lng) return;
+
+            L.marker([order.lat, order.lng], { icon: L.divIcon({ className: 'map-pin-order', iconSize: [16, 16] }) })
+                .bindPopup(`
+                    <strong>Order #${order.id}</strong><br>
+                    ${escapeHtml(order.client_name)}<br>
+                    ${escapeHtml(statusLabels[order.status] || order.status)}<br>
+                    <a href="/shop/orders/${order.id}">Open the order</a>
+                `)
+                .addTo(pins);
+        });
+
+        const bounds = pins.getBounds();
+        if (bounds.isValid()) {
+            map.fitBounds(bounds.pad(0.25));
+        }
+    }
+
+    function load() {
+        fetch(@json(route('shop.orders.map.data')), { headers: { Accept: 'application/json' } })
+            .then((response) => response.json())
+            .then(render)
+            .catch((error) => {
+                console.error(error);
+                list.innerHTML = '<p class="px-4 py-6 text-sm text-crit text-center">Could not load your orders. Reload the page to try again.</p>';
             });
     }
 
-    loadOrders();
-    // Refresh every 5 seconds for real-time updates
-    setInterval(loadOrders, 5000);
-});
+    load();
+
+    // Half a minute is enough for a shop watching deliveries go out, and keeps
+    // this well inside the endpoint's rate limit.
+    window.setInterval(load, 30000);
+})();
 </script>
 @endpush

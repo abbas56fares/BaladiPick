@@ -28,16 +28,18 @@ class OrderLog extends Model
     {
         return \Illuminate\Database\Eloquent\Casts\Attribute::make(
             get: function ($value) {
-                if (!$value) return null;
+                if (! $value) {
+                    return null;
+                }
                 $carbon = \Carbon\Carbon::parse($value);
                 if (auth()->check() && auth()->user()->timezone) {
                     return $carbon->timezone(auth()->user()->timezone);
                 }
+
                 return $carbon;
             }
         );
     }
-
 
     /**
      * Relationship: Log belongs to Order

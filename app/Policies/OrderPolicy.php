@@ -53,11 +53,11 @@ class OrderPolicy
         }
 
         if ($user->isShop() && $order->shop && $order->shop->user_id === $user->id) {
-            return !in_array($order->status, ['delivered', 'cancelled']);
+            return ! in_array($order->status, ['delivered', 'cancelled']);
         }
 
         if ($user->isDelivery() && $order->delivery_id === $user->id) {
-            return !in_array($order->status, ['delivered', 'cancelled']);
+            return ! in_array($order->status, ['delivered', 'cancelled']);
         }
 
         return false;

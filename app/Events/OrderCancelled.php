@@ -36,7 +36,7 @@ class OrderCancelled implements ShouldBroadcast
             'id' => $this->order->id,
             'status' => $this->order->status,
             'shop_id' => $this->order->shop_id,
-            'message' => 'Order #' . $this->order->id . ' has been cancelled',
+            'message' => 'Order #'.$this->order->id.' has been cancelled',
         ];
     }
 }

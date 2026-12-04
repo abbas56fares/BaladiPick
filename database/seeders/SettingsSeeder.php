@@ -11,70 +11,38 @@ class SettingsSeeder extends Seeder
     use WithoutModelEvents;
 
     /**
-     * Seed settings table with default application settings.
+     * Confirms that every setting the application reads exists.
+     *
+     * This seeder used to write a second, parallel set of pricing keys
+     * (`*_base_cost`, `*_per_km_cost`, `shop_profit_percentage`,
+     * `max_cancellation_count`, `cooldown_duration_hours`, `app_timezone`) that
+     * no code ever read. It was dead configuration, and it misled anyone who
+     * opened the seeder to find out how pricing worked. The live keys are
+     * inserted by the migrations and are listed here so a missing one fails
+     * loudly at seed time instead of silently defaulting at runtime.
      */
     public function run(): void
     {
-        $settings = [
-            [
-                'key' => 'bike_base_cost',
-                'value' => '2.00',
-                'description' => 'Base delivery cost for bike deliveries',
-            ],
-            [
-                'key' => 'bike_per_km_cost',
-                'value' => '0.50',
-                'description' => 'Cost per kilometer for bike deliveries',
-            ],
-            [
-                'key' => 'car_base_cost',
-                'value' => '4.00',
-                'description' => 'Base delivery cost for car deliveries',
-            ],
-            [
-                'key' => 'car_per_km_cost',
-                'value' => '1.00',
-                'description' => 'Cost per kilometer for car deliveries',
-            ],
-            [
-                'key' => 'pickup_base_cost',
-                'value' => '8.00',
-                'description' => 'Base delivery cost for pickup deliveries',
-            ],
-            [
-                'key' => 'pickup_per_km_cost',
-                'value' => '2.00',
-                'description' => 'Cost per kilometer for pickup deliveries',
-            ],
-            [
-                'key' => 'shop_profit_percentage',
-                'value' => '0.50',
-                'description' => 'Shop profit percentage (50% of delivery cost)',
-            ],
-            [
-                'key' => 'max_cancellation_count',
-                'value' => '3',
-                'description' => 'Maximum cancellations before cooldown',
-            ],
-            [
-                'key' => 'cooldown_duration_hours',
-                'value' => '24',
-                'description' => 'Cooldown duration in hours after max cancellations',
-            ],
-            [
-                'key' => 'app_timezone',
-                'value' => 'Asia/Beirut',
-                'description' => 'Application timezone for Lebanon',
-            ],
+        $required = [
+            // Pricing — read by App\Services\DeliveryCostCalculator.
+            'bike_base_fee', 'bike_rate_per_km', 'bike_min_charge', 'bike_max_distance',
+            'car_base_fee', 'car_rate_per_km', 'car_min_charge', 'car_max_distance',
+            'pickup_base_fee', 'pickup_rate_per_km', 'pickup_min_charge', 'pickup_max_distance',
+            'fuel_adjustment',
+            // Points and operations — read by PointsService, OperationsSnapshot
+            // and DeliveryController.
+            'point_price_usd', 'low_balance_threshold',
+            'stuck_available_minutes', 'stuck_in_transit_minutes',
+            'otp_lifetime_hours', 'max_cancellations_before_lockout',
         ];
 
-        foreach ($settings as $setting) {
-            Setting::updateOrCreate(
-                ['key' => $setting['key']],
-                [
-                    'value' => $setting['value'],
-                    'description' => $setting['description'],
-                ]
+        $present = Setting::whereIn('key', $required)->pluck('key')->all();
+        $missing = array_diff($required, $present);
+
+        if ($missing !== []) {
+            throw new \RuntimeException(
+                'Settings missing from the database: '.implode(', ', $missing).
+                '. Run `php artisan migrate` — these are inserted by migrations, not by this seeder.'
             );
         }
     }

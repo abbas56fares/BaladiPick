@@ -3,71 +3,55 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Under Maintenance - BaladiPick</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <title>BaladiPick is being updated</title>
     <style>
+        /*
+         * This page is served while the application is down for maintenance, so
+         * the built stylesheet may not be available. Everything it needs is
+         * inline, in the project's own palette.
+         */
         body {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            margin: 0;
             min-height: 100vh;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            display: grid;
+            place-items: center;
+            padding: 1.5rem;
+            background: #f4f5f1;
+            color: #14241b;
+            font-family: Archivo, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+            -webkit-font-smoothing: antialiased;
         }
-        .maintenance-container {
-            background: white;
-            border-radius: 20px;
-            padding: 60px 40px;
-            text-align: center;
-            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
-            max-width: 600px;
+        .card {
+            max-width: 32rem;
+            background: #fff;
+            border: 1px solid #dce3db;
+            border-radius: 12px;
+            padding: 2rem;
         }
-        .maintenance-icon {
-            font-size: 80px;
-            margin-bottom: 20px;
-            animation: rotate 2s linear infinite;
+        .mark {
+            display: inline-grid;
+            place-items: center;
+            width: 2.25rem;
+            height: 2.25rem;
+            border-radius: 8px;
+            background: #f2c14e;
+            color: #10261c;
+            font-weight: 800;
+            font-size: 0.8125rem;
         }
-        @keyframes rotate {
-            from { transform: rotate(0deg); }
-            to { transform: rotate(360deg); }
-        }
-        h1 {
-            color: #333;
-            font-size: 42px;
-            font-weight: bold;
-            margin-bottom: 20px;
-        }
-        p {
-            color: #666;
-            font-size: 18px;
-            line-height: 1.6;
-            margin-bottom: 15px;
-        }
-        .brand {
-            color: #667eea;
-            font-weight: bold;
-        }
-        .estimated-time {
-            background: #f8f9fa;
-            padding: 15px;
-            border-radius: 10px;
-            margin-top: 30px;
-            color: #333;
-        }
+        h1 { font-size: 1.6rem; font-weight: 800; letter-spacing: -0.03em; margin: 1.25rem 0 0.5rem; }
+        p { color: #4e6356; line-height: 1.55; margin: 0 0 0.75rem; }
+        .hint { color: #7f9387; font-size: 0.8125rem; margin: 0; }
     </style>
 </head>
 <body>
-    <div class="maintenance-container">
-        <div class="maintenance-icon">🔧</div>
-        <h1>We'll be right back!</h1>
-        <p><span class="brand">BaladiPick</span> is currently undergoing scheduled maintenance.</p>
-        <p>We're making some improvements to serve you better.</p>
-        <div class="estimated-time">
-            <strong>⏱️ Estimated Time:</strong> A few minutes
-        </div>
-        <p style="margin-top: 30px; font-size: 14px; color: #999;">
-            Thank you for your patience!
-        </p>
+    <div class="card">
+        <span class="mark">BP</span>
+        <h1>BaladiPick is being updated</h1>
+        <p>The app is down for a few minutes while a change goes out. Orders already in progress are not affected —
+            nothing is lost.</p>
+        <p class="hint">Reload this page shortly. If it is still down in ten minutes, something went wrong with the
+            update rather than with your connection.</p>
     </div>
 </body>
 </html>

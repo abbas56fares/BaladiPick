@@ -63,6 +63,7 @@ class DeliveryCostCalculator
     public static function isWithinRange(string $vehicleType, float $distanceKm): bool
     {
         $maxDistance = self::getMaxDistance($vehicleType);
+
         return $distanceKm <= $maxDistance;
     }
 }

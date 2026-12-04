@@ -1,184 +1,123 @@
 @extends('layouts.app')
 
-@section('title', 'Shop Dashboard')
+@section('title', 'Dashboard')
 
 @section('content')
-<div class="row">
-    <div class="col-12">
-        <h2>Shop Dashboard</h2>
-        <p class="text-muted">Welcome, {{ $shop->shop_name }}</p>
+@php $lowBalance = $shop->point_balance <= (int) \App\Models\Setting::get('low_balance_threshold', 20); @endphp
+
+<x-ui.page-header :title="$shop->shop_name" :sub="$shop->address">
+    <x-slot:actions>
+        <x-ui.button :href="route('shop.orders.create')" icon="plus">New order</x-ui.button>
+    </x-slot:actions>
+</x-ui.page-header>
+
+@unless (auth()->user()->verified)
+    <div class="flex items-start gap-2.5 px-4 py-3 rounded-panel border text-sm text-warn bg-warn-bg border-warn-line">
+        <x-icon name="clock" class="size-4 mt-0.5 shrink-0" />
+        <p>Your account is waiting to be verified. You can set everything up now, but you cannot create orders until
+            the operator approves it.</p>
     </div>
+@endunless
+
+@if ($shop->point_balance <= 0)
+    <div class="flex items-start gap-2.5 px-4 py-3 rounded-panel border text-sm text-crit bg-crit-bg border-crit-line">
+        <x-icon name="coins" class="size-4 mt-0.5 shrink-0" />
+        <p><span class="font-semibold">You have no points left.</span> Orders cost one point per dollar of delivery
+            fee, so nothing can be created until you top up. Contact the operator to buy points.</p>
+    </div>
+@elseif ($lowBalance)
+    <div class="flex items-start gap-2.5 px-4 py-3 rounded-panel border text-sm text-warn bg-warn-bg border-warn-line">
+        <x-icon name="coins" class="size-4 mt-0.5 shrink-0" />
+        <p>Only {{ $shop->point_balance }} points left — roughly
+            {{ max(1, (int) floor($shop->point_balance / 3)) }} more short deliveries. Top up before you run out.</p>
+    </div>
+@endif
+
+<div class="grid gap-3 grid-cols-2 lg:grid-cols-4">
+    <x-ui.stat label="Points left" :value="$shop->point_balance" icon="coins"
+               :tone="$shop->point_balance <= 0 ? 'crit' : ($lowBalance ? 'warn' : 'good')"
+               :sub="$pointsSpent.' used so far'" />
+    <x-ui.stat label="Open orders" :value="$pendingOrders" icon="clock"
+               sub="waiting, assigned or in transit" />
+    <x-ui.stat label="Delivered" :value="$deliveredOrders" icon="check"
+               :sub="$totalOrders.' orders in total'" />
+    <x-ui.stat label="Order value delivered" :value="'$'.number_format((float) $totalEarnings, 2)" icon="receipt"
+               sub="goods value, collected in cash" />
 </div>
 
-<div class="row mt-4">
-    <div class="col-md-3">
-        <div class="card text-white bg-primary">
-            <div class="card-body">
-                <h5 class="card-title">Total Orders</h5>
-                <h2>{{ $totalOrders }}</h2>
-            </div>
-        </div>
-    </div>
-    <div class="col-md-3">
-        <div class="card text-white bg-success">
-            <div class="card-body">
-                <h5 class="card-title">Delivered</h5>
-                <h2>{{ $deliveredOrders }}</h2>
-            </div>
-        </div>
-    </div>
-    <div class="col-md-3">
-        <div class="card text-white bg-warning">
-            <div class="card-body">
-                <h5 class="card-title">Pending</h5>
-                <h2>{{ $pendingOrders }}</h2>
-            </div>
-        </div>
-    </div>
-    <div class="col-md-3">
-        <div class="card text-white bg-danger">
-            <div class="card-body">
-                <h5 class="card-title">Cancelled</h5>
-                <h2>{{ $cancelledOrders }}</h2>
-            </div>
-        </div>
-    </div>
-</div>
+<div class="grid gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+    <x-ui.panel title="Recent orders" :count="$recentOrders->count().' shown'" flush>
+        <x-slot:actions>
+            <x-ui.button :href="route('shop.orders')" variant="quiet" size="sm">See all</x-ui.button>
+        </x-slot:actions>
 
-<div class="row mt-4">
-    <div class="col-md-12">
-        <div class="card">
-            <div class="card-body">
-                <h5 class="card-title">Total Earnings</h5>
-                <h2>${{ number_format($totalEarnings, 2) }}</h2>
-            </div>
-        </div>
-    </div>
-</div>
+        @if ($recentOrders->isEmpty())
+            <x-ui.empty icon="receipt" title="No orders yet"
+                        body="Create your first order and it will appear here as soon as a driver can see it.">
+                <x-slot:action>
+                    <x-ui.button :href="route('shop.orders.create')" icon="plus">New order</x-ui.button>
+                </x-slot:action>
+            </x-ui.empty>
+        @else
+            <x-ui.scroll>
+                <table class="w-full text-sm" data-sortable>
+                    <thead>
+                        <tr class="text-start text-[10.5px] font-semibold uppercase tracking-[0.1em] text-ink-3">
+                            <th class="px-4 py-2.5 text-start" data-sort="text">Client</th>
+                            <th class="px-4 py-2.5 text-start">Driver</th>
+                            <th class="px-4 py-2.5 text-end" data-sort="num">Fee</th>
+                            <th class="px-4 py-2.5 text-start">Status</th>
+                            <th class="px-4 py-2.5"></th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-line">
+                        @foreach ($recentOrders as $order)
+                            <tr>
+                                <td class="px-4 py-3">
+                                    <span class="font-semibold">{{ $order->client_name }}</span>
+                                    <span class="block text-xs text-ink-3">#{{ $order->id }} · {{ $order->vehicle_type }}</span>
+                                </td>
+                                <td class="px-4 py-3 text-ink-2">{{ $order->delivery?->name ?? '—' }}</td>
+                                <td class="px-4 py-3 text-end tnum">${{ number_format((float) $order->delivery_cost, 2) }}</td>
+                                <td class="px-4 py-3"><x-ui.status :status="$order->status" /></td>
+                                <td class="px-4 py-3 text-end">
+                                    <x-ui.button :href="route('shop.orders.show', $order->id)" variant="ghost" size="sm">Open</x-ui.button>
+                                </td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </x-ui.scroll>
+        @endif
+    </x-ui.panel>
 
-<div class="row mt-4">
-    <div class="col-12">
-        <div class="card">
-            <div class="card-header d-flex justify-content-between align-items-center">
-                <h5>Pending Orders (Awaiting Pickup)</h5>
-                <div class="d-flex gap-2">
-                    <input type="text" id="qrCodeInputDashboard" class="form-control" style="width: 250px;" 
-                           placeholder="Paste QR code to find order" 
-                           onkeypress="if(event.key==='Enter') findOrderByQRDashboard()">
-                    <button class="btn btn-info btn-sm" onclick="findOrderByQRDashboard()">
-                        <i class="bi bi-search"></i> Find
-                    </button>
-                    <a href="{{ route('shop.orders.create') }}" class="btn btn-primary btn-sm">
-                        <i class="bi bi-plus-circle"></i> Create New Order
-                    </a>
-                </div>
-            </div>
-            <div class="card-body">
-                @php
-                    $pendingForPickup = $recentOrders->where('status', 'pending')->where('qr_verified', false);
-                @endphp
-                
-                <!-- Search Bar -->
-                <div class="mb-3">
-                    <div class="input-group">
-                        <input type="text" id="searchInputDashboard" class="form-control" placeholder="Search by Client Name or Delivery Driver...">
-                        <button class="btn btn-outline-secondary" type="button" onclick="clearSearchDashboard()">
-                            <i class="bi bi-x-circle"></i> Clear
-                        </button>
-                    </div>
-                </div>
-                
-                @if($pendingForPickup->count() > 0)
-                    <div class="table-responsive">
-                        <table class="table table-hover" id="pendingOrdersTable">
-                            <thead>
-                                <tr>
-                                    <th>Client</th>
-                                    <th>Vehicle</th>
-                                    <th>Profit</th>
-                                    <th>Delivery Driver</th>
-                                    <th>Date</th>
-                                    <th>Actions</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                @foreach($pendingForPickup as $order)
-                                    <tr>
-                                        <td>{{ $order->client_name }}</td>
-                                        <td>
-                                            <span class="badge bg-secondary">{{ ucfirst($order->vehicle_type) }}</span>
-                                        </td>
-                                        <td>${{ number_format($order->profit, 2) }}</td>
-                                        <td>{{ $order->delivery ? $order->delivery->name : 'N/A' }}</td>
-                                        <td>{{ $order->created_at->format('M d, H:i') }}</td>
-                                        <td>
-                                            <a href="{{ route('shop.orders.show', $order->id) }}" class="btn btn-sm btn-info">View</a>
-                                        </td>
-                                    </tr>
-                                @endforeach
-                            </tbody>
-                        </table>
-                    </div>
-                @else
-                    <p class="text-muted text-center"><strong>No pending orders awaiting pickup.</strong></p>
-                @endif
-            </div>
-        </div>
-    </div>
+    <x-ui.panel title="Points activity" flush>
+        <x-slot:actions>
+            <x-ui.button :href="route('shop.points')" variant="quiet" size="sm">Full ledger</x-ui.button>
+        </x-slot:actions>
+
+        @if ($recentPointTransactions->isEmpty())
+            <x-ui.empty icon="coins" title="Nothing yet"
+                        body="Top-ups and the points each order uses will be listed here." />
+        @else
+            <ul class="divide-y divide-line">
+                @foreach ($recentPointTransactions as $transaction)
+                    <li class="flex items-center gap-3 px-4 py-3">
+                        <span class="grid place-items-center size-8 rounded-full shrink-0
+                                     {{ $transaction->isCredit() ? 'bg-good-bg text-good' : 'bg-sunken text-ink-2' }}">
+                            <x-icon :name="$transaction->isCredit() ? 'arrow-up' : 'arrow-down'" class="size-4" />
+                        </span>
+                        <span class="min-w-0 flex-1">
+                            <span class="block text-sm font-semibold">{{ $transaction->reasonLabel() }}</span>
+                            <span class="block text-xs text-ink-3 truncate">{{ $transaction->created_at->format('j M, H:i') }}</span>
+                        </span>
+                        <span class="text-sm font-bold tnum shrink-0 {{ $transaction->isCredit() ? 'text-good' : 'text-ink' }}">
+                            {{ $transaction->isCredit() ? '+' : '' }}{{ $transaction->points }}
+                        </span>
+                    </li>
+                @endforeach
+            </ul>
+        @endif
+    </x-ui.panel>
 </div>
 @endsection
-
-@push('scripts')
-<script>
-// Search functionality for dashboard
-const searchInput = document.getElementById('searchInputDashboard');
-if (searchInput) {
-    searchInput.addEventListener('keyup', function() {
-    const searchTerm = this.value.toLowerCase();
-    const table = document.getElementById('pendingOrdersTable');
-    const rows = table.getElementsByTagName('tbody')[0].getElementsByTagName('tr');
-    
-    for (let i = 0; i < rows.length; i++) {
-        const row = rows[i];
-        const clientName = row.cells[0].textContent.toLowerCase();
-        const deliveryName = row.cells[3].textContent.toLowerCase();
-        
-        if (clientName.includes(searchTerm) || deliveryName.includes(searchTerm)) {
-            row.style.display = '';
-        } else {
-            row.style.display = 'none';
-        }
-    }
-    });
-}
-
-window.clearSearchDashboard = function() {
-    document.getElementById('searchInputDashboard').value = '';
-    const table = document.getElementById('pendingOrdersTable');
-    const rows = table.getElementsByTagName('tbody')[0].getElementsByTagName('tr');
-    for (let i = 0; i < rows.length; i++) {
-        rows[i].style.display = '';
-    }
-}
-
-// Find order by QR code
-window.findOrderByQRDashboard = function() {
-    const input = document.getElementById('qrCodeInputDashboard');
-    const qrCode = input.value.trim();
-    
-    if (!qrCode) {
-        alert('Please enter a QR code');
-        return;
-    }
-    
-    // Extract order ID from QR code (format: ORDER-{id}-{timestamp})
-    const match = qrCode.match(/ORDER-(\d+)-/);
-    if (match) {
-        const orderId = match[1];
-        window.location.href = '/shop/orders/' + orderId;
-    } else {
-        alert('Invalid QR code format. Expected: ORDER-{id}-{timestamp}');
-    }
-}
-</script>
-@endpush

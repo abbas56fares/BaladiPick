@@ -5,12 +5,12 @@ namespace App\Http\Controllers;
 use App\Events\OrderAccepted;
 use App\Models\Order;
 use App\Models\OrderLog;
+use App\Models\Setting;
 use App\Services\DeliveryCostCalculator;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
-use SimpleSoftwareIO\QrCode\Facades\QrCode;
 
 class DeliveryController extends Controller
 {
@@ -21,10 +21,12 @@ class DeliveryController extends Controller
     {
         $completedOrders = Auth::user()->deliveryOrders()->where('status', 'delivered')->count();
         $inProgressOrders = Auth::user()->deliveryOrders()->whereIn('status', ['pending', 'in_transit'])->count();
-        
+
+        // `profit` is the shop's order value. What the driver earns is the
+        // delivery fee, which is what this now sums.
         $totalEarnings = Auth::user()->deliveryOrders()
             ->where('status', 'delivered')
-            ->sum('profit');
+            ->sum('delivery_cost');
 
         $recentOrders = Auth::user()->deliveryOrders()
             ->with('shop')
@@ -62,15 +64,15 @@ class DeliveryController extends Controller
     public function availableOrders(Request $request)
     {
         $deliveryUser = Auth::user();
-        
+
         // Get delivery driver's vehicle type
         $vehicleType = $deliveryUser->vehicle_type;
-        
-        if (!$vehicleType) {
+
+        if (! $vehicleType) {
             return response()->json([
                 'shops' => [],
                 'orders' => [],
-                'message' => 'Please update your profile with your vehicle type.'
+                'message' => 'Please update your profile with your vehicle type.',
             ]);
         }
 
@@ -81,14 +83,15 @@ class DeliveryController extends Controller
             ->get();
 
         // Further filter by distance range
-        $calculator = new DeliveryCostCalculator();
+        $calculator = new DeliveryCostCalculator;
         $maxDistance = $calculator->getMaxDistance($vehicleType);
-        
+
         $filteredOrders = $orders->filter(function ($order) use ($maxDistance) {
             // If distance_km is already calculated, use it
             if ($order->distance_km) {
                 return $order->distance_km <= $maxDistance;
             }
+
             // Otherwise return true (shouldn't happen with new system)
             return true;
         });
@@ -96,6 +99,7 @@ class DeliveryController extends Controller
         // Group orders by shop to show shop locations on map
         $shopsWithOrders = $filteredOrders->groupBy('shop_id')->map(function ($shopOrders) {
             $shop = $shopOrders->first()->shop;
+
             return [
                 'shop_id' => $shop->id,
                 'shop_name' => $shop->shop_name,
@@ -116,15 +120,22 @@ class DeliveryController extends Controller
                         'profit' => $order->profit,
                         'shop_id' => $order->shop_id,
                     ];
-                })
+                }),
             ];
         })->values();
 
         return response()->json([
             'shops' => $shopsWithOrders,
-            'orders' => $filteredOrders, // Keep filtered orders for table
+            /*
+             * `values()` matters: Collection::filter preserves keys, so a
+             * collection with any gap serialises as a JSON object rather than
+             * an array — and the caller's `orders.map(...)` then throws. The
+             * list simply showed "could not load" whenever one order had been
+             * filtered out.
+             */
+            'orders' => $filteredOrders->values(),
             'vehicle_type' => $vehicleType,
-            'max_distance' => $maxDistance
+            'max_distance' => $maxDistance,
         ]);
     }
 
@@ -142,13 +153,13 @@ class DeliveryController extends Controller
 
             return response()->json([
                 'success' => true,
-                'orders' => $orders
+                'orders' => $orders,
             ]);
         } catch (\Exception $e) {
             return response()->json([
                 'success' => false,
                 'orders' => [],
-                'error' => $e->getMessage()
+                'error' => $e->getMessage(),
             ], 500);
         }
     }
@@ -160,29 +171,31 @@ class DeliveryController extends Controller
     {
         $user = Auth::user();
 
-        if (!$user->verified) {
+        if (! $user->verified) {
             return back()->with('error', 'Your account is not verified yet. Please wait for admin approval. (Will be verified within 2 days) before accepting orders.');
         }
 
         // Global cooldown check (all orders)
         if ($user->cooldown_all_until && now()->lessThan($user->cooldown_all_until)) {
-            return back()->with('error', 'You are on cooldown until ' . $user->cooldown_all_until->format('M d, Y H:i') . ' due to recent cancellations.');
+            return back()->with('error', 'You are on cooldown until '.$user->cooldown_all_until->format('M d, Y H:i').' due to recent cancellations.');
         }
 
         DB::beginTransaction();
-        
+
         try {
             // Lock the order row to prevent race conditions
             $order = Order::where('id', $id)->lockForUpdate()->first();
-            
-            if (!$order) {
+
+            if (! $order) {
                 DB::rollBack();
+
                 return back()->with('error', 'Order not found.');
             }
 
             // Check if order is still available (another delivery may have just taken it)
             if ($order->status !== 'available') {
                 DB::rollBack();
+
                 return back()->with('error', 'This order has already been accepted by another delivery driver.');
             }
 
@@ -200,12 +213,13 @@ class DeliveryController extends Controller
             if ($lastCancel && $lastCancel->created_at->greaterThan(now()->subMinutes($cooldownMinutes))) {
                 DB::rollBack();
                 $remaining = $lastCancel->created_at->addMinutes($cooldownMinutes)->diffForHumans(null, true);
-                return back()->with('error', 'You recently cancelled this order. Try again in ' . $remaining . '.');
+
+                return back()->with('error', 'You recently cancelled this order. Try again in '.$remaining.'.');
             }
 
             // Generate QR code
-            $qrData = 'ORDER-' . $order->id . '-' . time();
-            
+            $qrData = 'ORDER-'.$order->id.'-'.time();
+
             $order->update([
                 'delivery_id' => Auth::id(),
                 'status' => 'pending',
@@ -228,6 +242,7 @@ class DeliveryController extends Controller
                 ->with('success', 'Order accepted successfully.');
         } catch (\Exception $e) {
             DB::rollBack();
+
             return back()->with('error', 'Failed to accept order.');
         }
     }
@@ -296,55 +311,58 @@ class DeliveryController extends Controller
             $user->save();
 
             DB::commit();
+
             return redirect()->route('delivery.orders.my')->with('success', 'Order cancelled. You are on a temporary cooldown from accepting new orders.');
         } catch (\Exception $e) {
             DB::rollBack();
+
             return back()->with('error', 'Failed to cancel order.');
         }
     }
 
     /**
-     * Verify QR code at pickup
+     * Re-issue the delivery OTP.
+     *
+     * The route existed and the method did not, so hitting it was a 500. It is
+     * a resend: the shop mints the first code at pickup, and a client who never
+     * received it needs a new one rather than a second way to bypass the shop.
      */
-    public function verifyQR(Request $request, $id)
+    public function generateOTP($id)
     {
         $order = Auth::user()->deliveryOrders()->findOrFail($id);
 
-        if ($order->status !== 'pending') {
-            return back()->with('error', 'Cannot verify QR at this stage.');
+        if ($order->status !== 'in_transit') {
+            return back()->with('error', 'A delivery code can only be re-issued for an order that has been picked up.');
         }
 
-        $request->validate([
-            'qr_code' => 'required|string',
+        $otp = self::mintOtp($order);
+
+        OrderLog::create([
+            'order_id' => $order->id,
+            'changed_by' => Auth::id(),
+            'status' => $order->status,
+            'note' => 'Delivery code re-issued at the driver\'s request',
         ]);
 
-        if ($request->qr_code !== $order->qr_code) {
-            return back()->with('error', 'Invalid QR code.');
-        }
+        return back()->with('success', 'New delivery code for '.$order->client_name.': '.$otp.' — give it to the client, it is not shown again.');
+    }
 
-        DB::beginTransaction();
-        
-        try {
-            $order->update([
-                'qr_verified' => true,
-                'qr_verified_at' => now(),
-                'status' => 'in_transit',
-            ]);
+    /**
+     * Generate a six-digit delivery code, store only its hash, and give it a
+     * deadline. Returns the plain code, which is the single time it exists
+     * outside the client's hands.
+     */
+    public static function mintOtp(Order $order): string
+    {
+        $otp = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+        $hours = (int) Setting::get('otp_lifetime_hours', 24);
 
-            OrderLog::create([
-                'order_id' => $order->id,
-                'changed_by' => Auth::id(),
-                'status' => 'in_transit',
-                'note' => 'QR verified, package picked up',
-            ]);
+        $order->update([
+            'delivery_otp' => Hash::make($otp),
+            'delivery_otp_expires_at' => now()->addHours($hours),
+        ]);
 
-            DB::commit();
-
-            return back()->with('success', 'Package picked up successfully.');
-        } catch (\Exception $e) {
-            DB::rollBack();
-            return back()->with('error', 'Failed to verify QR.');
-        }
+        return $otp;
     }
 
     /**
@@ -362,17 +380,29 @@ class DeliveryController extends Controller
             'otp' => 'required|string|size:6',
         ]);
 
-        if ($request->otp !== $order->delivery_otp) {
-            return back()->with('error', 'Invalid OTP.');
+        if ($order->delivery_otp === null) {
+            return back()->with('error', 'No delivery code has been issued for this order yet.');
+        }
+
+        if ($order->otpHasExpired()) {
+            return back()->with('error', 'That delivery code has expired. Ask for a new one to be issued.');
+        }
+
+        // The stored value is a hash, so this is the only correct comparison.
+        if (! Hash::check($request->otp, $order->delivery_otp)) {
+            return back()->with('error', 'That delivery code is not correct.');
         }
 
         DB::beginTransaction();
-        
+
         try {
             $order->update([
                 'delivery_verified' => true,
                 'delivery_verified_at' => now(),
                 'status' => 'delivered',
+                // A used code is spent; keeping it serves no purpose.
+                'delivery_otp' => null,
+                'delivery_otp_expires_at' => null,
             ]);
 
             OrderLog::create([
@@ -388,8 +418,42 @@ class DeliveryController extends Controller
                 ->with('success', 'Order delivered successfully!');
         } catch (\Exception $e) {
             DB::rollBack();
+
             return back()->with('error', 'Failed to verify OTP.');
         }
+    }
+
+    /**
+     * What this driver has earned and what has been paid out.
+     *
+     * The dashboard summed `profit`, which is the shop's order value, not the
+     * driver's fee. Earnings are `delivery_cost` on delivered orders.
+     */
+    public function earnings()
+    {
+        $user = Auth::user();
+
+        $delivered = $user->deliveryOrders()->where('status', 'delivered');
+
+        $paid = (float) $user->payouts()->whereNotNull('paid_at')->sum('amount');
+        $earned = (float) $delivered->clone()->sum('delivery_cost');
+
+        return view('delivery.earnings', [
+            'earnedAllTime' => $earned,
+            'earnedThisMonth' => (float) $delivered->clone()
+                ->whereBetween('delivery_verified_at', [now()->startOfMonth(), now()->endOfMonth()])
+                ->sum('delivery_cost'),
+            'paidOut' => $paid,
+            'outstanding' => max(0, round($earned - $paid, 2)),
+            'deliveredCount' => $delivered->clone()->count(),
+            'payouts' => $user->payouts()->take(12)->get(),
+            'recentDeliveries' => $user->deliveryOrders()
+                ->where('status', 'delivered')
+                ->with('shop')
+                ->latest('delivery_verified_at')
+                ->take(10)
+                ->get(),
+        ]);
     }
 
     /**
@@ -398,6 +462,7 @@ class DeliveryController extends Controller
     public function settings()
     {
         $user = Auth::user();
+
         return view('delivery.settings', compact('user'));
     }
 
@@ -410,7 +475,7 @@ class DeliveryController extends Controller
 
         $validated = $request->validate([
             'name' => 'required|string|max:255',
-            'email' => 'required|email|max:255|unique:users,email,' . $user->id,
+            'email' => 'required|email|max:255|unique:users,email,'.$user->id,
             'phone' => 'required|string|max:20',
             'vehicle_type' => 'required|in:bike,car,pickup',
             'license_number' => 'nullable|string|max:255',
@@ -418,21 +483,20 @@ class DeliveryController extends Controller
             'longitude' => 'nullable|numeric|between:-180,180',
         ]);
 
-        try {
-            $user->update([
-                'name' => $validated['name'],
-                'email' => $validated['email'],
-                'phone' => $validated['phone'],
-                'vehicle_type' => $validated['vehicle_type'],
-                'license_number' => $validated['license_number'] ?? null,
-                'latitude' => $validated['latitude'] ?? null,
-                'longitude' => $validated['longitude'] ?? null,
-            ]);
+        // Every one of these is a real column as of the Phase 2b migration.
+        // Before it, license_number, latitude and longitude were validated,
+        // discarded, and reported as saved.
+        $user->update([
+            'name' => $validated['name'],
+            'email' => $validated['email'],
+            'phone' => $validated['phone'],
+            'vehicle_type' => $validated['vehicle_type'],
+            'license_number' => $validated['license_number'] ?? null,
+            'latitude' => $validated['latitude'] ?? null,
+            'longitude' => $validated['longitude'] ?? null,
+        ]);
 
-            return back()->with('success', 'Settings updated successfully!');
-        } catch (\Exception $e) {
-            return back()->with('error', 'Failed to update settings: ' . $e->getMessage());
-        }
+        return back()->with('success', 'Settings updated.');
     }
 
     /**
@@ -456,7 +520,7 @@ class DeliveryController extends Controller
         $user = Auth::user();
 
         // Check if current password is correct
-        if (!Hash::check($validated['current_password'], $user->password)) {
+        if (! Hash::check($validated['current_password'], $user->password)) {
             return back()->withErrors(['current_password' => 'The current password is incorrect.']);
         }
 

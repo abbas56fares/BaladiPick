@@ -1,285 +1,165 @@
 @extends('layouts.app')
 
-@section('title', 'Order Details')
+@section('title', 'Order #'.$order->id)
 
 @section('content')
-<div class="row">
-    <div class="col-md-8">
-        <div class="card">
-            <div class="card-header d-flex justify-content-between align-items-center">
-                <h4 class="mb-0">Order #{{ $order->id }} Details</h4>
-                <div class="d-flex gap-2">
-                    <button class="btn btn-sm btn-outline-secondary" id="refreshBtn">
-                        <i class="bi bi-arrow-clockwise"></i> Refresh
-                    </button>
-                    @if($order->shop_lat && $order->shop_lng && $order->client_lat && $order->client_lng)
-                        <button type="button" class="btn btn-sm btn-secondary"
-                            onclick="showOrderLocationMap({{ $order->shop_lat }}, {{ $order->shop_lng }}, {{ $order->client_lat }}, {{ $order->client_lng }}, '{{ $order->shop->shop_name }}', '{{ $order->client_name }}')">
-                            <i class="bi bi-geo-alt"></i> Show Location
-                        </button>
+@php $charged = abs((int) $order->pointTransactions->sum('points')); @endphp
+
+<x-ui.page-header :title="'Order #'.$order->id"
+                  :sub="$order->shop?->shop_name.' · created '.$order->created_at->format('j M Y, H:i')">
+    <x-slot:actions>
+        <x-ui.status :status="$order->status" />
+        <x-ui.button :href="route('admin.orders')" variant="ghost">Find another</x-ui.button>
+    </x-slot:actions>
+</x-ui.page-header>
+
+<div class="grid gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:items-start">
+    <div class="flex flex-col gap-4">
+        <x-ui.panel title="The order">
+            <x-order-facts :order="$order" show-points :charged="$charged" />
+        </x-ui.panel>
+
+        <x-ui.panel title="Point movements on this order" flush>
+            @if ($order->pointTransactions->isEmpty())
+                <x-ui.empty icon="coins" title="No points were charged"
+                            body="This order predates the points system, or its charge was never written." />
+            @else
+                <x-ui.scroll>
+                    <table class="w-full text-sm">
+                        <thead class="bg-ground">
+                            <tr class="text-[10.5px] font-semibold uppercase tracking-[0.1em] text-ink-3">
+                                <th class="px-4 py-3 text-start">When</th>
+                                <th class="px-4 py-3 text-start">What</th>
+                                <th class="px-4 py-3 text-end">Points</th>
+                                <th class="px-4 py-3 text-end">Balance after</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-line">
+                            @foreach ($order->pointTransactions as $transaction)
+                                <tr>
+                                    <td class="px-4 py-3 text-ink-2 whitespace-nowrap tnum">{{ $transaction->created_at->format('j M, H:i') }}</td>
+                                    <td class="px-4 py-3">
+                                        <span class="font-semibold">{{ $transaction->reasonLabel() }}</span>
+                                        @if ($transaction->note)
+                                            <span class="block text-xs text-ink-3">{{ $transaction->note }}</span>
+                                        @endif
+                                    </td>
+                                    <td class="px-4 py-3 text-end font-bold tnum {{ $transaction->isCredit() ? 'text-good' : 'text-ink' }}">
+                                        {{ $transaction->isCredit() ? '+' : '' }}{{ $transaction->points }}
+                                    </td>
+                                    <td class="px-4 py-3 text-end text-ink-2 tnum">{{ $transaction->balance_after }}</td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </x-ui.scroll>
+            @endif
+        </x-ui.panel>
+
+        <x-ui.panel title="Everything that was logged" :count="$order->logs->count().' entries'" flush>
+            @if ($order->logs->isEmpty())
+                <x-ui.empty icon="list" title="Nothing logged" />
+            @else
+                <ul class="divide-y divide-line">
+                    @foreach ($order->logs->sortBy('created_at') as $log)
+                        <li class="flex items-start gap-3 px-4 py-3">
+                            <x-ui.status :status="$log->status" class="shrink-0" />
+                            <span class="min-w-0 flex-1">
+                                <span class="block text-sm">{{ $log->note }}</span>
+                                <span class="block text-xs text-ink-3 tnum">
+                                    {{ $log->created_at->format('j M Y, H:i') }}
+                                    @if ($log->changedBy)
+                                        · {{ $log->changedBy->name }} ({{ $log->changedBy->role }})
+                                    @endif
+                                </span>
+                            </span>
+                        </li>
+                    @endforeach
+                </ul>
+            @endif
+        </x-ui.panel>
+    </div>
+
+    <div class="flex flex-col gap-4">
+        <x-ui.panel title="Progress">
+            <x-order-timeline :order="$order" />
+        </x-ui.panel>
+
+        <x-ui.panel title="Who is involved">
+            <dl class="grid gap-3 text-sm">
+                <div>
+                    <dt class="text-xs text-ink-3">Shop</dt>
+                    <dd>
+                        <a href="{{ route('admin.accounts.show', $order->shop) }}"
+                           class="font-semibold hover:text-brand">{{ $order->shop?->shop_name }}</a>
+                    </dd>
+                    <dd class="text-xs text-ink-2 tnum">{{ $order->shop?->phone }}</dd>
+                    <dd class="text-xs text-ink-3">Balance now: {{ $order->shop?->point_balance }} points</dd>
+                </div>
+
+                <div>
+                    <dt class="text-xs text-ink-3">Driver</dt>
+                    @if ($order->delivery)
+                        <dd>
+                            <a href="{{ route('admin.drivers.show', $order->delivery) }}"
+                               class="font-semibold hover:text-brand">{{ $order->delivery->name }}</a>
+                        </dd>
+                        <dd class="text-xs text-ink-2 tnum">{{ $order->delivery->phone }}</dd>
+                    @else
+                        <dd class="text-ink-2">Nobody has accepted it</dd>
                     @endif
                 </div>
-            </div>
-            <div class="card-body">
-                <div class="row mb-3">
-                    <div class="col-md-6">
-                        <h5>Shop Information</h5>
-                        <p><strong>Name:</strong> {{ $order->shop->shop_name }}</p>
-                        <p><strong>Phone:</strong> {{ $order->shop->phone }}</p>
-                        <p><strong>Address:</strong> {{ $order->shop->address }}</p>
-                        <p><strong>Pickup:</strong> {{ $order->shop_lat }}, {{ $order->shop_lng }}</p>
-                    </div>
-                    <div class="col-md-6">
-                        <h5>Client Information</h5>
-                        <p><strong>Name:</strong> {{ $order->client_name }}</p>
-                        <p><strong>Phone:</strong> {{ $order->client_phone }}</p>
-                        <p><strong>Delivery:</strong> {{ $order->client_lat }}, {{ $order->client_lng }}</p>
-                    </div>
-                </div>
 
-                @if($order->delivery)
-                    <div class="row mb-3">
-                        <div class="col-12">
-                            <h5>Delivery Driver</h5>
-                            <p><strong>Name:</strong> {{ $order->delivery->name }}</p>
-                            <p><strong>Email:</strong> {{ $order->delivery->email }}</p>
-                            <p><strong>Phone:</strong> {{ $order->delivery->phone }}</p>
-                        </div>
-                    </div>
-                @endif
-
-                <div class="row mb-3">
-                    <div class="col-12">
-                        <h5>Order Contents & Description</h5>
-                        @if($order->order_contents)
-                            <p><strong>Items:</strong></p>
-                            <p style="white-space: pre-wrap; background-color: #f8f9fa; padding: 10px; border-radius: 4px;">
-                                {{ $order->order_contents }}
-                            </p>
+                <div>
+                    <dt class="text-xs text-ink-3">Delivery code</dt>
+                    <dd class="text-ink-2">
+                        @if ($order->delivery_verified)
+                            Verified {{ $order->delivery_verified_at?->format('j M, H:i') }}
+                        @elseif ($order->delivery_otp === null)
+                            Not issued yet
+                        @elseif ($order->otpHasExpired())
+                            <span class="text-warn font-semibold">Expired</span> — the driver can issue a new one
                         @else
-                            <p class="text-muted">No order contents provided.</p>
+                            Issued, valid until {{ $order->delivery_otp_expires_at->format('j M, H:i') }}
                         @endif
-                    </div>
+                    </dd>
+                    <dd class="text-xs text-ink-3">The code itself is stored only as a hash and cannot be read here.</dd>
                 </div>
+            </dl>
+        </x-ui.panel>
 
-                <div class="row mb-3">
-                    <div class="col-md-6">
-                        <h5>Pricing Information</h5>
-                        <p><strong>Order Price:</strong> ${{ number_format($order->order_price, 2) }}</p>
-                        <p><strong>Delivery Cost:</strong> ${{ number_format($order->delivery_cost, 2) }}</p>
-                        <p><strong>Shop Profit:</strong> ${{ number_format($order->profit, 2) }}</p>
-                    </div>
-                    <div class="col-md-6">
-                        <h5>Route Information</h5>
-                        <p><strong>Distance:</strong> {{ $order->distance_km }} km</p>
-                        <p><strong>Vehicle Type:</strong> <span class="badge bg-secondary">{{ ucfirst($order->vehicle_type) }}</span></p>
-                    </div>
-                </div>
+        @if (! in_array($order->status, ['delivered', 'cancelled'], true))
+            <x-ui.panel title="Cancel this order">
+                <form action="{{ route('admin.orders.cancel', $order->id) }}" method="POST" class="flex flex-col gap-4">
+                    @csrf
 
-                <div class="row mb-3">
-                    <div class="col-12">
-                        <h5>Order Information</h5>
-                        <p><strong>Status:</strong> 
-                            @php
-                                $statusColors = [
-                                    'available' => 'info',
-                                    'pending' => 'warning',
-                                    'in_transit' => 'primary',
-                                    'delivered' => 'success',
-                                    'cancelled' => 'danger'
-                                ];
-                            @endphp
-                            <span class="badge bg-{{ $statusColors[$order->status] }}">
-                                {{ ucfirst(str_replace('_', ' ', $order->status)) }}
-                            </span>
+                    <x-ui.field label="Reason" name="reason" required hint="Recorded on the order and in the audit log.">
+                        <x-ui.input name="reason" required placeholder="Shop called, client not home" />
+                    </x-ui.field>
+
+                    @if ($order->status === 'in_transit')
+                        <div class="px-3 py-2.5 rounded-control border text-sm text-warn bg-warn-bg border-warn-line">
+                            <p>The driver has already collected these goods, so the points are
+                                <span class="font-semibold">not</span> returned automatically — the work was done.
+                                Decide below.</p>
+                        </div>
+
+                        <label class="flex items-start gap-2.5 text-sm text-ink-2">
+                            <input type="checkbox" name="refund" value="1"
+                                   class="mt-0.5 size-4 rounded border-line text-brand focus:ring-brand">
+                            <span>Return the {{ $refundable }} point(s) anyway</span>
+                        </label>
+                    @else
+                        <p class="text-sm text-ink-2">
+                            Nobody has collected this order, so its {{ $refundable }} point(s) are returned
+                            automatically.
                         </p>
-                        <p><strong>Created:</strong> {{ $order->created_at->format('M d, Y H:i') }}</p>
-                    </div>
-                </div>
+                    @endif
 
-                <div class="row mb-3">
-                    <div class="col-12">
-                        <h5>Verification Status</h5>
-                        <p>
-                            <strong>QR Verified:</strong> 
-                            @if($order->qr_verified)
-                                <span class="badge bg-success">Yes</span> 
-                                ({{ $order->qr_verified_at->format('M d, Y H:i') }})
-                            @else
-                                <span class="badge bg-secondary">No</span>
-                            @endif
-                        </p>
-                        <p>
-                            <strong>OTP Verified:</strong> 
-                            @if($order->delivery_verified)
-                                <span class="badge bg-success">Yes</span>
-                                ({{ $order->delivery_verified_at->format('M d, Y H:i') }})
-                            @else
-                                <span class="badge bg-secondary">No</span>
-                            @endif
-                        </p>
-                    </div>
-                </div>
-
-                @if(!in_array($order->status, ['delivered', 'cancelled']))
-                    <form action="{{ route('admin.orders.cancel', $order->id) }}" method="POST" class="d-inline">
-                        @csrf
-                        <button type="submit" class="btn btn-danger" 
-                                onclick="return confirm('Cancel this order?')">
-                            Cancel Order
-                        </button>
-                    </form>
-                @endif
-                
-                <a href="{{ route('admin.orders') }}" class="btn btn-secondary">Back to Orders</a>
-            </div>
-        </div>
-    </div>
-
-    <div class="col-md-4">
-        <div class="card">
-            <div class="card-header">
-                <h5>Order History</h5>
-            </div>
-            <div class="card-body">
-                @if($order->logs->count() > 0)
-                    <ul class="list-unstyled">
-                        @foreach($order->logs as $log)
-                            <li class="mb-3">
-                                <strong>{{ ucfirst(str_replace('_', ' ', $log->status)) }}</strong>
-                                <br>
-                                <small class="text-muted">
-                                    By {{ $log->changedBy->name }}<br>
-                                    {{ $log->created_at->format('M d, Y H:i') }}
-                                </small>
-                                @if($log->note)
-                                    <br><small>{{ $log->note }}</small>
-                                @endif
-                            </li>
-                        @endforeach
-                    </ul>
-                @else
-                    <p class="text-muted">No history yet.</p>
-                @endif
-            </div>
-        </div>
-    </div>
-</div>
-<!-- Location Map Modal -->
-<div class="modal fade" id="orderLocationModal" tabindex="-1">
-    <div class="modal-dialog modal-dialog-centered">
-        <div class="modal-content" style="width: 650px; max-width: 100%;">
-            <div class="modal-header">
-                <h5 class="modal-title" id="orderLocationModalTitle">Route</h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-            </div>
-            <div class="modal-body p-0">
-                <div id="orderLocationMap" style="width: 100%; height: 650px;"></div>
-            </div>
-        </div>
+                    <x-ui.button variant="danger" icon="x">Cancel the order</x-ui.button>
+                </form>
+            </x-ui.panel>
+        @endif
     </div>
 </div>
 @endsection
-
-@push('styles')
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-@endpush
-
-@push('scripts')
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script>
-let orderMap = null;
-let shopMarker = null;
-let clientMarker = null;
-let routeLayer = null;
-
-function showOrderLocationMap(shopLat, shopLng, clientLat, clientLng, shopName, clientName) {
-    const modal = new bootstrap.Modal(document.getElementById('orderLocationModal'));
-    document.getElementById('orderLocationModalTitle').textContent = shopName + ' → ' + clientName;
-    modal.show();
-
-    setTimeout(() => {
-        if (orderMap) {
-            orderMap.remove();
-        }
-
-        // Use Lebanon as default if coordinates are missing
-        const displayShopLat = shopLat || 33.8547;
-        const displayShopLng = shopLng || 35.8623;
-        const displayClientLat = clientLat || 33.8547;
-        const displayClientLng = clientLng || 35.8623;
-
-        // Center between two points
-        const bounds = L.latLngBounds([
-            [displayShopLat, displayShopLng],
-            [displayClientLat, displayClientLng]
-        ]);
-
-        orderMap = L.map('orderLocationMap');
-
-        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-            attribution: '© OpenStreetMap contributors'
-        }).addTo(orderMap);
-
-        // Markers
-        shopMarker = L.marker([displayShopLat, displayShopLng], { title: 'Pickup: ' + shopName }).addTo(orderMap)
-            .bindPopup('<b>Pickup</b><br>' + shopName).openPopup();
-
-        clientMarker = L.marker([displayClientLat, displayClientLng], { title: 'Drop-off: ' + clientName }).addTo(orderMap)
-            .bindPopup('<b>Drop-off</b><br>' + clientName);
-
-        // Try OSRM routing for street path
-        const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${displayShopLng},${displayShopLat};${displayClientLng},${displayClientLat}?overview=full&geometries=geojson`;
-
-        fetch(osrmUrl)
-            .then(res => res.json())
-            .then(data => {
-                if (data && data.routes && data.routes.length > 0) {
-                    const geometry = data.routes[0].geometry; // GeoJSON LineString
-                    // Wrap into a Feature for Leaflet geoJSON
-                    const feature = {
-                        type: 'Feature',
-                        properties: {},
-                        geometry: geometry
-                    };
-
-                    routeLayer = L.geoJSON(feature, {
-                        style: { color: '#0d6efd', weight: 4, opacity: 0.9 }
-                    }).addTo(orderMap);
-
-                    orderMap.fitBounds(routeLayer.getBounds(), { padding: [30, 30] });
-                } else {
-                    // Fallback: straight line
-                    routeLayer = L.polyline([[displayShopLat, displayShopLng], [displayClientLat, displayClientLng]], {
-                        color: '#0d6efd',
-                        weight: 4,
-                        opacity: 0.8
-                    }).addTo(orderMap);
-                    orderMap.fitBounds(bounds, { padding: [30, 30] });
-                }
-            })
-            .catch(() => {
-                // Fallback: straight line on error
-                routeLayer = L.polyline([[displayShopLat, displayShopLng], [displayClientLat, displayClientLng]], {
-                    color: '#0d6efd',
-                    weight: 4,
-                    opacity: 0.8
-                }).addTo(orderMap);
-                orderMap.fitBounds(bounds, { padding: [30, 30] });
-            });
-    }, 300);
-}
-
-// Manual refresh button
-document.addEventListener('DOMContentLoaded', function() {
-    const refreshBtn = document.getElementById('refreshBtn');
-    if (refreshBtn) {
-        refreshBtn.addEventListener('click', function() {
-            if ($('.modal.show').length === 0 && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA') {
-                location.reload();
-            }
-        });
-    }
-});
-</script>
-@endpush

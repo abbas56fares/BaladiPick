@@ -1,101 +1,86 @@
 @extends('layouts.app')
 
-@section('title', 'Manage Orders')
+@section('title', 'Find an order')
 
 @section('content')
-<div class="row">
-    <div class="col-12">
-        <div class="card">
-            <div class="card-header">
-                <div class="d-flex justify-content-between align-items-center">
-                    <h4>All Orders</h4>
-                    <button class="btn btn-sm btn-outline-secondary" id="refreshBtn">
-                        <i class="bi bi-arrow-clockwise"></i> Refresh
-                    </button>
-                </div>
-            </div>
-            <div class="card-body">
-                @if($orders->count() > 0)
-                    <div class="table-responsive">
-                        <table class="table table-hover">
-                            <thead>
-                                <tr>
-                                    <th class="sortable">ID</th>
-                                    <th class="sortable">Shop</th>
-                                    <th class="sortable">Client</th>
-                                    <th class="sortable">Delivery</th>
-                                    <th class="sortable">Vehicle</th>
-                                    <th class="sortable">Profit</th>
-                                    <th class="sortable">Status</th>
-                                    <th class="sortable">Date</th>
-                                    <th>Actions</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                @foreach($orders as $order)
-                                    <tr>
-                                        <td data-label="ID">#{{ $order->id }}</td>
-                                        <td data-label="Shop">{{ $order->shop->shop_name }}</td>
-                                        <td data-label="Client">{{ $order->client_name }}</td>
-                                        <td data-label="Delivery">{{ $order->delivery ? $order->delivery->name : 'Not assigned' }}</td>
-                                        <td data-label="Vehicle">
-                                            <span class="badge bg-secondary">{{ ucfirst($order->vehicle_type) }}</span>
-                                        </td>
-                                        <td data-label="Profit">${{ number_format($order->profit, 2) }}</td>
-                                        <td data-label="Status">
-                                            @php
-                                                $statusColors = [
-                                                    'available' => 'info',
-                                                    'pending' => 'warning',
-                                                    'in_transit' => 'primary',
-                                                    'delivered' => 'success',
-                                                    'cancelled' => 'danger'
-                                                ];
-                                            @endphp
-                                            <span class="badge bg-{{ $statusColors[$order->status] }}">
-                                                {{ ucfirst(str_replace('_', ' ', $order->status)) }}
-                                            </span>
-                                        </td>
-                                        <td data-label="Date">{{ $order->created_at->format('M d, Y H:i') }}</td>
-                                        <td data-label="Actions">
-                                            <a href="{{ route('admin.orders.show', $order->id) }}" class="btn btn-sm btn-info btn-block-mobile">View</a>
-                                            @if(!in_array($order->status, ['delivered', 'cancelled']))
-                                                <form action="{{ route('admin.orders.cancel', $order->id) }}" method="POST" class="d-inline">
-                                                    @csrf
-                                                    <button type="submit" class="btn btn-sm btn-danger btn-block-mobile" 
-                                                            onclick="return confirm('Cancel this order?')">
-                                                        Cancel
-                                                    </button>
-                                                </form>
-                                            @endif
-                                        </td>
-                                    </tr>
-                                @endforeach
-                            </tbody>
-                        </table>
-                    </div>
-                    
-                    <div class="mt-3">
-                        {{ $orders->links('pagination.custom') }}
-                    </div>
-                @else
-                    <p class="text-muted">No orders yet.</p>
-                @endif
-            </div>
-        </div>
-    </div>
-</div>
-@endsection
+<x-ui.page-header title="Find an order"
+                  sub="Orders are searched here, not browsed. Paste an order number, or search by client, shop or driver." />
 
-@push('scripts')
-<script>
-document.addEventListener('DOMContentLoaded', function() {
-    const refreshBtn = document.getElementById('refreshBtn');
-    if (refreshBtn) {
-        refreshBtn.addEventListener('click', function() {
-            location.reload();
-        });
-    }
-});
-</script>
-@endpush
+<x-ui.panel flush>
+    <x-slot:actions>
+        <form method="GET" class="flex flex-wrap items-center gap-2 w-full">
+            <x-ui.input name="search" value="{{ request('search') }}" autofocus
+                        placeholder="Order number, client, phone, shop or driver" class="w-full sm:w-80" />
+
+            <x-ui.select name="status" class="w-auto">
+                <option value="">Any status</option>
+                @foreach (['available' => 'Waiting for a driver', 'pending' => 'Driver assigned',
+                           'in_transit' => 'In transit', 'delivered' => 'Delivered', 'cancelled' => 'Cancelled'] as $value => $label)
+                    <option value="{{ $value }}" @selected(request('status') === $value)>{{ $label }}</option>
+                @endforeach
+            </x-ui.select>
+
+            <x-ui.select name="vehicle" class="w-auto">
+                <option value="">Any vehicle</option>
+                @foreach (['bike', 'car', 'pickup'] as $type)
+                    <option value="{{ $type }}" @selected(request('vehicle') === $type)>{{ ucfirst($type) }}</option>
+                @endforeach
+            </x-ui.select>
+
+            <x-ui.button variant="ghost" size="sm" icon="search">Search</x-ui.button>
+
+            @if ($hasFilters)
+                <x-ui.button :href="route('admin.orders')" variant="quiet" size="sm">Clear</x-ui.button>
+            @endif
+        </form>
+    </x-slot:actions>
+
+    @if ($orders->isEmpty())
+        <x-ui.empty icon="search" :title="$hasFilters ? 'Nothing matches that' : 'Search for an order'"
+                    :body="$hasFilters
+                        ? 'Try the order number on its own, or clear the filters.'
+                        : 'Type what you know — an order number, a client name, a phone number, a shop or a driver.'" />
+    @else
+        <x-ui.scroll>
+            <table class="w-full text-sm">
+                <thead class="bg-ground">
+                    <tr class="text-[10.5px] font-semibold uppercase tracking-[0.1em] text-ink-3">
+                        <th class="px-4 py-3 text-start">Order</th>
+                        <th class="px-4 py-3 text-start">Shop</th>
+                        <th class="px-4 py-3 text-start">Client</th>
+                        <th class="px-4 py-3 text-start">Driver</th>
+                        <th class="px-4 py-3 text-end">Fee</th>
+                        <th class="px-4 py-3 text-start">Status</th>
+                        <th class="px-4 py-3 text-start">Created</th>
+                        <th class="px-4 py-3"></th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-line">
+                    @foreach ($orders as $order)
+                        <tr>
+                            <td class="px-4 py-3 font-bold tnum">#{{ $order->id }}</td>
+                            <td class="px-4 py-3">{{ $order->shop?->shop_name }}</td>
+                            <td class="px-4 py-3">
+                                {{ $order->client_name }}
+                                <span class="block text-xs text-ink-3 tnum">{{ $order->client_phone }}</span>
+                            </td>
+                            <td class="px-4 py-3 text-ink-2">
+                                {{ $order->delivery?->name ?? '—' }}
+                                <span class="block text-xs text-ink-3 capitalize">{{ $order->vehicle_type }}</span>
+                            </td>
+                            <td class="px-4 py-3 text-end tnum">${{ number_format((float) $order->delivery_cost, 2) }}</td>
+                            <td class="px-4 py-3"><x-ui.status :status="$order->status" /></td>
+                            <td class="px-4 py-3 text-xs text-ink-3 whitespace-nowrap tnum">{{ $order->created_at->format('j M, H:i') }}</td>
+                            <td class="px-4 py-3 text-end">
+                                <x-ui.button :href="route('admin.orders.show', $order->id)" variant="ghost" size="sm">Open</x-ui.button>
+                            </td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
+        </x-ui.scroll>
+    @endif
+</x-ui.panel>
+
+{{ $orders->links() }}
+@endsection

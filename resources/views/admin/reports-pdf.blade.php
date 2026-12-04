@@ -1,163 +1,88 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title>Orders Report - BaladiPick</title>
+    <title>BaladiPick report</title>
     <style>
-        body {
-            font-family: Arial, sans-serif;
-            font-size: 12px;
-        }
-        h1 {
-            text-align: center;
-            color: #0d6efd;
-            margin-bottom: 20px;
-        }
-        .summary {
-            margin-bottom: 30px;
-            border: 1px solid #ddd;
-            padding: 15px;
-            background-color: #f8f9fa;
-        }
-        .summary-grid {
-            display: table;
-            width: 100%;
-        }
-        .summary-item {
-            display: table-cell;
-            width: 25%;
-            text-align: center;
-            padding: 10px;
-        }
-        .summary-label {
-            font-weight: bold;
-            color: #666;
-            font-size: 11px;
-            text-transform: uppercase;
-        }
-        .summary-value {
-            font-size: 20px;
-            font-weight: bold;
-            color: #0d6efd;
-            margin-top: 5px;
-        }
-        table {
-            width: 100%;
-            border-collapse: collapse;
-            margin-top: 20px;
-        }
-        th {
-            background-color: #0d6efd;
-            color: white;
-            padding: 10px;
-            text-align: left;
-            font-size: 11px;
-        }
-        td {
-            padding: 8px;
-            border-bottom: 1px solid #ddd;
-            font-size: 10px;
-        }
-        tr:nth-child(even) {
-            background-color: #f8f9fa;
-        }
-        .status-badge {
-            padding: 3px 8px;
-            border-radius: 3px;
-            font-size: 9px;
-            font-weight: bold;
-            text-transform: uppercase;
-        }
-        .status-delivered {
-            background-color: #d1e7dd;
-            color: #0f5132;
-        }
-        .status-cancelled {
-            background-color: #f8d7da;
-            color: #842029;
-        }
-        .status-available {
-            background-color: #cfe2ff;
-            color: #084298;
-        }
-        .status-pending {
-            background-color: #fff3cd;
-            color: #664d03;
-        }
-        .status-in_transit {
-            background-color: #d1ecf1;
-            color: #0c5460;
-        }
-        .footer {
-            margin-top: 30px;
-            text-align: center;
-            font-size: 10px;
-            color: #666;
-        }
+        /*
+         * DomPDF renders this, and it understands neither Tailwind's build
+         * output nor a webfont — so this one view keeps its own plain CSS and a
+         * system serif/sans stack. The palette still matches direction B.
+         */
+        * { box-sizing: border-box; }
+        body { font-family: DejaVu Sans, sans-serif; color: #14241b; font-size: 10px; margin: 0; }
+        h1 { font-size: 18px; margin: 0 0 2px; letter-spacing: -0.5px; }
+        .meta { color: #4e6356; font-size: 10px; margin-bottom: 14px; }
+        .bar { background: #10261c; color: #fff; padding: 10px 12px; margin-bottom: 14px; }
+        .bar strong { color: #f2c14e; }
+        .stats { width: 100%; border-collapse: collapse; margin-bottom: 16px; }
+        .stats td { border: 1px solid #dce3db; padding: 7px 9px; width: 25%; vertical-align: top; }
+        .stats .label { color: #7f9387; font-size: 8px; text-transform: uppercase; letter-spacing: 0.6px; display: block; }
+        .stats .value { font-size: 15px; font-weight: bold; }
+        table.orders { width: 100%; border-collapse: collapse; }
+        table.orders th { background: #f4f5f1; border-bottom: 1.5px solid #0f5132; text-align: left;
+                          padding: 6px 7px; font-size: 8px; text-transform: uppercase; letter-spacing: 0.6px; color: #4e6356; }
+        table.orders td { border-bottom: 1px solid #dce3db; padding: 6px 7px; }
+        .num { text-align: right; }
+        .footer { margin-top: 16px; color: #7f9387; font-size: 8px; }
     </style>
 </head>
 <body>
-    <h1>BaladiPick - Orders Report</h1>
-    <p style="text-align: center; color: #666; margin-bottom: 30px;">Generated on {{ date('F d, Y - H:i:s') }}</p>
-
-    <div class="summary">
-        <div class="summary-grid">
-            <div class="summary-item">
-                <div class="summary-label">Total Orders</div>
-                <div class="summary-value">{{ $totalOrders }}</div>
-            </div>
-            <div class="summary-item">
-                <div class="summary-label">Delivered</div>
-                <div class="summary-value" style="color: #198754;">{{ $deliveredOrders }}</div>
-            </div>
-            <div class="summary-item">
-                <div class="summary-label">Cancelled</div>
-                <div class="summary-value" style="color: #dc3545;">{{ $cancelledOrders }}</div>
-            </div>
-            <div class="summary-item">
-                <div class="summary-label">Total Revenue</div>
-                <div class="summary-value" style="color: #198754;">${{ number_format($totalRevenue, 2) }}</div>
-            </div>
-        </div>
+    <div class="bar">
+        <h1>BaladiPick <strong>·</strong> order report</h1>
     </div>
 
-    <table>
-        <thead>
-            <tr>
-                <th>ID</th>
-                <th>Shop</th>
-                <th>Client Name</th>
-                <th>Client Phone</th>
-                <th>Delivery Driver</th>
-                <th>Vehicle</th>
-                <th>Profit</th>
-                <th>Status</th>
-                <th>Created</th>
-            </tr>
-        </thead>
-        <tbody>
-            @foreach($orders as $order)
-                <tr>
-                    <td>{{ $order->id }}</td>
-                    <td>{{ $order->shop->shop_name }}</td>
-                    <td>{{ $order->client_name }}</td>
-                    <td>{{ $order->client_phone }}</td>
-                    <td>{{ $order->delivery ? $order->delivery->name : 'N/A' }}</td>
-                    <td>{{ ucfirst($order->vehicle_type) }}</td>
-                    <td>${{ number_format($order->profit, 2) }}</td>
-                    <td>
-                        <span class="status-badge status-{{ $order->status }}">
-                            {{ ucfirst(str_replace('_', ' ', $order->status)) }}
-                        </span>
-                    </td>
-                    <td>{{ $order->created_at->format('M d, Y') }}</td>
-                </tr>
-            @endforeach
-        </tbody>
+    <p class="meta">
+        {{ $from->format('j F Y') }} – {{ $to->format('j F Y') }}
+        · generated {{ now()->format('j F Y, H:i') }}
+    </p>
+
+    <table class="stats">
+        <tr>
+            <td><span class="label">Points sold</span><span class="value">{{ number_format($pointsSold) }}</span></td>
+            <td><span class="label">Points used</span><span class="value">{{ number_format($pointsConsumed) }}</span></td>
+            <td><span class="label">Orders</span><span class="value">{{ number_format($counts['orders_in_period']) }}</span></td>
+            <td><span class="label">Delivered</span><span class="value">{{ number_format($counts['delivered_in_period']) }}</span></td>
+        </tr>
     </table>
 
-    <div class="footer">
-        <p>BaladiPick Delivery Management System - {{ date('Y') }}</p>
-    </div>
+    @if ($orders->isEmpty())
+        <p>No orders were created in this period.</p>
+    @else
+        <table class="orders">
+            <thead>
+                <tr>
+                    <th>Order</th>
+                    <th>Shop</th>
+                    <th>Client</th>
+                    <th>Driver</th>
+                    <th>Vehicle</th>
+                    <th class="num">Km</th>
+                    <th class="num">Fee</th>
+                    <th>Status</th>
+                    <th>Created</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach ($orders as $order)
+                    <tr>
+                        <td>#{{ $order->id }}</td>
+                        <td>{{ $order->shop?->shop_name }}</td>
+                        <td>{{ $order->client_name }}</td>
+                        <td>{{ $order->delivery?->name ?? '—' }}</td>
+                        <td>{{ ucfirst($order->vehicle_type) }}</td>
+                        <td class="num">{{ $order->distance_km }}</td>
+                        <td class="num">${{ number_format((float) $order->delivery_cost, 2) }}</td>
+                        <td>{{ ucfirst(str_replace('_', ' ', $order->status)) }}</td>
+                        <td>{{ $order->created_at->format('j M Y') }}</td>
+                    </tr>
+                @endforeach
+            </tbody>
+        </table>
+    @endif
+
+    <p class="footer">
+        Points sold is money received. Delivery fees are what is owed out to drivers, before any payout.
+    </p>
 </body>
 </html>
