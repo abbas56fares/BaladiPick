@@ -161,69 +161,94 @@ class SecurityHardeningTest extends TestCase
 
     // --- Uploads ----------------------------------------------------------
 
+    /*
+     * The upload checks moved rather than disappeared.
+     *
+     * The identity document is no longer part of `POST /register`: it is taken
+     * on the third step of registration, once the email address has been
+     * proven, so a bot cannot put a 4 MB file on disk by inventing an address.
+     * The mime check, the size ceiling and the private-disk assertion now live
+     * with the rest of that flow, in
+     * `tests/Feature/RegistrationVerificationTest.php`:
+     *
+     *   - the_document_step_still_rejects_a_file_that_is_not_an_image
+     *   - the_document_step_still_rejects_an_oversized_image
+     *   - the_identity_document_is_stored_off_the_public_disk
+     */
+
+    // --- The published admin area -----------------------------------------
+
     #[Test]
-    public function registration_rejects_a_file_that_is_not_an_image(): void
+    public function the_admin_write_routes_are_not_published(): void
     {
-        Storage::fake('local');
+        /*
+         * The deployment publishes the admin area read-only. The operator
+         * actions are the ones with consequences — moving a balance, verifying
+         * an account, closing one, changing a price — so rather than relying on
+         * `auth`, `role:admin` and `DemoReadOnly` all holding, those routes are
+         * commented out in `routes/web.php` and do not exist at all.
+         *
+         * Asserted by name: a route resurrected by accident is exactly the kind
+         * of change that should fail here rather than ship.
+         */
+        $commented = [
+            'admin.profile.update',
+            'admin.accounts.update',
+            'admin.accounts.verify',
+            'admin.accounts.disable',
+            'admin.accounts.notify',
+            'admin.accounts.reset-password',
+            'admin.accounts.close',
+            'admin.accounts.top-up',
+            'admin.accounts.adjust',
+            'admin.drivers.update',
+            'admin.drivers.verify',
+            'admin.drivers.disable',
+            'admin.drivers.notify',
+            'admin.drivers.reset-password',
+            'admin.drivers.release-cooldown',
+            'admin.drivers.record-payment',
+            'admin.orders.cancel',
+            'admin.payouts.store',
+            'admin.settings.update',
+        ];
 
-        $this->post('/register', [
-            'name' => 'Test Shop',
-            'email' => 'test@example.com',
-            'password' => 'password123',
-            'password_confirmation' => 'password123',
-            'phone' => '71234567',
-            'timezone' => 'Asia/Beirut',
-            'role' => 'shop',
-            'id_document' => \Illuminate\Http\Testing\File::create('payload.php', 10),
-        ])->assertSessionHasErrors('id_document');
-
-        $this->assertDatabaseCount('users', 0);
+        foreach ($commented as $name) {
+            $this->assertFalse(
+                \Illuminate\Support\Facades\Route::has($name),
+                "The admin write route [{$name}] is published. It is meant to stay commented out "
+                .'in routes/web.php while the admin area is read-only.'
+            );
+        }
     }
 
     #[Test]
-    public function registration_rejects_an_oversized_image(): void
+    public function an_admin_write_url_is_not_found_even_for_the_operator(): void
     {
-        Storage::fake('local');
-
-        $this->post('/register', [
-            'name' => 'Test Shop',
-            'email' => 'test@example.com',
-            'password' => 'password123',
-            'password_confirmation' => 'password123',
-            'phone' => '71234567',
-            'timezone' => 'Asia/Beirut',
-            'role' => 'shop',
-            // Over the 4 MB ceiling.
-            'id_document' => \Illuminate\Http\UploadedFile::fake()->image('id.jpg')->size(5000),
-        ])->assertSessionHasErrors('id_document');
-
-        $this->assertDatabaseCount('users', 0);
-    }
-
-    #[Test]
-    public function an_identity_document_is_stored_off_the_public_disk(): void
-    {
-        Storage::fake('local');
-        Storage::fake('public');
-
-        $this->post('/register', [
-            'name' => 'Test Shop',
-            'email' => 'test@example.com',
-            'password' => 'password123',
-            'password_confirmation' => 'password123',
-            'phone' => '71234567',
-            'timezone' => 'Asia/Beirut',
-            'role' => 'shop',
-            'id_document' => \Illuminate\Http\UploadedFile::fake()->image('id.jpg'),
+        $admin = User::factory()->admin()->create();
+        $shop = \App\Models\Shop::factory()->withPoints(10)->create([
+            'user_id' => User::factory()->shop()->create()->id,
         ]);
 
-        $user = User::firstOrFail();
+        // 404, not 403: there is no route, so nothing even reaches the guards.
+        $this->actingAs($admin)
+            ->post("/admin/accounts/{$shop->id}/top-up", ['points' => 500, 'reference' => 'FAKE'])
+            ->assertNotFound();
 
-        $this->assertNotNull($user->id_document_path);
-        $this->assertTrue(Storage::disk('local')->exists($user->id_document_path));
-        $this->assertFalse(
-            Storage::disk('public')->exists($user->id_document_path),
-            'An identity document on the public disk is readable by anyone holding the URL.'
-        );
+        $this->assertSame(10, $shop->fresh()->point_balance);
+    }
+
+    #[Test]
+    public function every_admin_screen_is_still_readable(): void
+    {
+        // The point of commenting only the writes: the demo tour has to survive.
+        $admin = User::factory()->admin()->create();
+
+        foreach (['/admin/dashboard', '/admin/accounts', '/admin/drivers', '/admin/points',
+            '/admin/verification', '/admin/cooldowns', '/admin/orders', '/admin/payouts',
+            '/admin/reports', '/admin/settings', '/admin/audit', '/admin/system',
+            '/admin/profile'] as $url) {
+            $this->actingAs($admin)->get($url)->assertOk();
+        }
     }
 }

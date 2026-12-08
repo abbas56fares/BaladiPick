@@ -59,6 +59,7 @@
                                 @if ($driver->outstanding > 0)
                                     <x-ui.dialog :id="'payout-'.$driver->id" :title="'Record a payout to '.$driver->name"
                                                  trigger="Mark paid" trigger-icon="wallet">
+                                        {{--
                                         <form action="{{ route('admin.payouts.store', $driver) }}" method="POST"
                                               class="flex flex-col gap-4">
                                             @csrf
@@ -100,6 +101,7 @@
 
                                             <x-ui.button icon="check">Record the payout</x-ui.button>
                                         </form>
+                                        --}}
                                     </x-ui.dialog>
                                 @else
                                     <span class="text-xs text-ink-3">nothing owed</span>

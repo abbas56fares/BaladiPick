@@ -43,6 +43,15 @@ export default function globalSetup(): void {
     writeFileSync(DATABASE, '');
 
     artisan(['migrate', '--force']);
-    artisan(['db:seed', '--force']);
+
+    /*
+     * `E2ESeeder`, not the default `DatabaseSeeder`.
+     *
+     * The default seed ships only the read-only demo accounts, so nothing on
+     * the public deployment has a known password and write access. These tests
+     * create orders, accept them and spend points, so they need the real
+     * accounts in `tests/e2e/helpers.ts` — which is what E2ESeeder builds.
+     */
+    artisan(['db:seed', '--class=E2ESeeder', '--force']);
     artisan(['config:clear']);
 }

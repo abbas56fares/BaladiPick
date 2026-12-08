@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { accounts, signIn } from './helpers';
 
 /**
- * Capture the screenshots the README and documentation use.
+ * Capture the screenshots the documentation uses.
  *
  * Tagged `@capture` and excluded from ordinary runs by `grepInvert` in
  * playwright.config.ts — it asserts almost nothing, it produces images. Run it
@@ -12,8 +12,12 @@ import { accounts, signIn } from './helpers';
  * It exists because the previous screenshots were deleted along with the
  * Bootstrap interface they showed, and retaking two dozen images by hand is
  * exactly the sort of chore that silently stops happening.
+ *
+ * The images land *outside* this repository, in the local-only documentation
+ * repo next to it, because that is where the documentation lives and none of
+ * it is published. A clone without that sibling folder simply creates it.
  */
-const OUT = 'docs/screenshots';
+const OUT = '../project-docs/screenshots';
 
 const desktopShots: Array<[keyof typeof accounts | null, string, string]> = [
     [null, '/', 'landing/home'],

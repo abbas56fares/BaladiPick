@@ -12,7 +12,9 @@
 @endphp
 
 <x-ui.page-header title="New order"
-                  :sub="'Balance: '.$shop->point_balance.' points. The fee is charged when you create the order.'" />
+                  :sub="$freeRemaining > 0
+                      ? $freeRemaining.' of today\'s '.$freeLimit.' free orders left, then 1 point each. Balance: '.$shop->point_balance.' points.'
+                      : 'Today\'s '.$freeLimit.' free orders are used. This one costs 1 point of your '.$shop->point_balance.'.'" />
 
 <form action="{{ route('shop.orders.store') }}" method="POST" class="flex flex-col gap-4">
     @csrf
@@ -60,14 +62,20 @@
                 </div>
             </x-ui.panel>
 
-            <x-ui.panel title="How the fee works">
+            <x-ui.panel title="What this costs">
                 <ul class="text-sm text-ink-2 space-y-2">
-                    <li class="flex gap-2"><x-icon name="pin" class="size-4 mt-0.5 shrink-0 text-ink-3" />
-                        The distance from your shop to the pin sets the delivery fee.</li>
                     <li class="flex gap-2"><x-icon name="coins" class="size-4 mt-0.5 shrink-0 text-ink-3" />
-                        The fee is charged in points, rounded up to the next whole point.</li>
+                        One order costs <strong class="text-ink">one point</strong> — the same whatever
+                        it is worth and however far it goes.</li>
+                    <li class="flex gap-2"><x-icon name="store" class="size-4 mt-0.5 shrink-0 text-ink-3" />
+                        The first <strong class="text-ink">{{ $freeLimit }} orders each day are free</strong>.
+                        Unused ones are not carried over, so tomorrow starts at {{ $freeLimit }} again.</li>
+                    <li class="flex gap-2"><x-icon name="pin" class="size-4 mt-0.5 shrink-0 text-ink-3" />
+                        The distance to the pin sets the <strong class="text-ink">delivery fee the client
+                        pays the driver in cash</strong>. It is not taken from your points.</li>
                     <li class="flex gap-2"><x-icon name="refresh" class="size-4 mt-0.5 shrink-0 text-ink-3" />
-                        Cancel before a driver picks it up and the points come straight back.</li>
+                        Cancel before a driver picks it up and the point — or the free order — comes
+                        straight back.</li>
                 </ul>
             </x-ui.panel>
         </div>

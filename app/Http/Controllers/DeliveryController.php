@@ -7,6 +7,7 @@ use App\Models\Order;
 use App\Models\OrderLog;
 use App\Models\Setting;
 use App\Services\DeliveryCostCalculator;
+use App\Services\DriverSubscriptionService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -14,6 +15,8 @@ use Illuminate\Support\Facades\Hash;
 
 class DeliveryController extends Controller
 {
+    public function __construct(private readonly DriverSubscriptionService $subscriptions) {}
+
     /**
      * Show delivery dashboard
      */
@@ -22,8 +25,12 @@ class DeliveryController extends Controller
         $completedOrders = Auth::user()->deliveryOrders()->where('status', 'delivered')->count();
         $inProgressOrders = Auth::user()->deliveryOrders()->whereIn('status', ['pending', 'in_transit'])->count();
 
-        // `profit` is the shop's order value. What the driver earns is the
-        // delivery fee, which is what this now sums.
+        /*
+         * `profit` is the shop's order value, not the driver's. What the driver
+         * takes is the delivery fee — and takes it directly: the client hands
+         * it over in cash on delivery, so this is a record of money already
+         * received, not money owed to them.
+         */
         $totalEarnings = Auth::user()->deliveryOrders()
             ->where('status', 'delivered')
             ->sum('delivery_cost');
@@ -34,12 +41,20 @@ class DeliveryController extends Controller
             ->take(10)
             ->get();
 
-        return view('delivery.dashboard', compact(
-            'completedOrders',
-            'inProgressOrders',
-            'totalEarnings',
-            'recentOrders'
-        ));
+        $user = Auth::user();
+
+        return view('delivery.dashboard', [
+            ...compact(
+                'completedOrders',
+                'inProgressOrders',
+                'totalEarnings',
+                'recentOrders'
+            ),
+            'monthlyFee' => $this->subscriptions->monthlyFee(),
+            'subscriptionDueAt' => $user->subscription_due_at,
+            'subscriptionDaysLeft' => $this->subscriptions->daysUntilDue($user),
+            'subscriptionBlocked' => $user->subscriptionBlocked(),
+        ]);
     }
 
     /**
@@ -173,6 +188,20 @@ class DeliveryController extends Controller
 
         if (! $user->verified) {
             return back()->with('error', 'Your account is not verified yet. Please wait for admin approval. (Will be verified within 2 days) before accepting orders.');
+        }
+
+        /*
+         * A late monthly fee blocks new work but leaves verification alone, so
+         * paying puts the driver straight back without a second identity check.
+         * Orders already accepted are untouched — they still have to be
+         * delivered.
+         */
+        if ($user->subscriptionBlocked()) {
+            return back()->with('error', sprintf(
+                'Your $%s monthly fee is unpaid, so new orders cannot be accepted. '.
+                'Pay it to the operator and your account is restored immediately.',
+                number_format($this->subscriptions->monthlyFee(), 2)
+            ));
         }
 
         // Global cooldown check (all orders)
@@ -424,10 +453,15 @@ class DeliveryController extends Controller
     }
 
     /**
-     * What this driver has earned and what has been paid out.
+     * What this driver has collected, and what they owe.
      *
-     * The dashboard summed `profit`, which is the shop's order value, not the
-     * driver's fee. Earnings are `delivery_cost` on delivered orders.
+     * Both halves changed meaning. The delivery fee is no longer money the
+     * platform owes the driver and settles in a payout — the client hands it
+     * over in cash on delivery, so this screen is a record of money the driver
+     * already has. What moves the other way is the monthly fee.
+     *
+     * `driver_payouts` is kept and still shown: it is the historical record of
+     * what was settled while the platform did sit in the middle.
      */
     public function earnings()
     {
@@ -444,9 +478,17 @@ class DeliveryController extends Controller
                 ->whereBetween('delivery_verified_at', [now()->startOfMonth(), now()->endOfMonth()])
                 ->sum('delivery_cost'),
             'paidOut' => $paid,
-            'outstanding' => max(0, round($earned - $paid, 2)),
             'deliveredCount' => $delivered->clone()->count(),
             'payouts' => $user->payouts()->take(12)->get(),
+            // What the driver owes, which is now the only money moving between
+            // them and the platform — the delivery fees they collect are
+            // already theirs.
+            'monthlyFee' => $this->subscriptions->monthlyFee(),
+            'subscriptionDueAt' => $user->subscription_due_at,
+            'subscriptionDaysLeft' => $this->subscriptions->daysUntilDue($user),
+            'subscriptionBlocked' => $user->subscriptionBlocked(),
+            'subscriptionsPaid' => $this->subscriptions->totalPaid($user),
+            'subscriptionHistory' => $this->subscriptions->history($user),
             'recentDeliveries' => $user->deliveryOrders()
                 ->where('status', 'delivered')
                 ->with('shop')

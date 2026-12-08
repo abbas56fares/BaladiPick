@@ -67,15 +67,19 @@
                                      variant="ghost" size="sm">Open the account</x-ui.button>
 
                         @if ($account->role === 'shop' && $account->shop)
+                            {{--
                             <form action="{{ route('admin.accounts.verify', $account->shop) }}" method="POST">
                                 @csrf
                                 <x-ui.button size="sm" icon="check">Verify</x-ui.button>
                             </form>
+                            --}}
                         @elseif ($account->role === 'delivery')
+                            {{--
                             <form action="{{ route('admin.drivers.verify', $account) }}" method="POST">
                                 @csrf
                                 <x-ui.button size="sm" icon="check">Verify</x-ui.button>
                             </form>
+                            --}}
                         @endif
                     </div>
                 </div>

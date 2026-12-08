@@ -97,27 +97,41 @@ class DemoAccountTest extends TestCase
         $this->assertSame('available', $order->fresh()->status);
     }
 
-    #[Test]
-    public function a_demo_operator_cannot_move_points(): void
-    {
-        // Admin routes are read-only for a demo account because the guard sits
-        // on the route group, not on individual actions.
-        $admin = User::factory()->admin()->create(['is_demo' => true]);
-        $shop = Shop::factory()->withPoints(10)->create([
-            'user_id' => User::factory()->shop()->create()->id,
-        ]);
-
-        $this->actingAs($admin)
-            ->post(route('admin.accounts.top-up', $shop), [
-                'points' => 500,
-                'reference' => 'FAKE',
-                'operator_password' => 'password',
-            ])
-            ->assertSessionHas('error');
-
-        $this->assertSame(10, $shop->fresh()->point_balance);
-        $this->assertDatabaseCount('point_transactions', 0);
-    }
+    /*
+     * Commented out with the route it drove.
+     *
+     * This asserted that a demo operator cannot top up a balance, which it
+     * proved by posting to `admin.accounts.top-up` and expecting
+     * `DemoReadOnly` to refuse it. That route is now commented out in
+     * `routes/web.php` for every account, demo or not, so there is nothing
+     * left for the guard to refuse — see
+     * `SecurityHardeningTest::the_admin_write_routes_are_not_published`,
+     * which asserts the stronger thing that replaced it.
+     *
+     * The guard itself is still covered: a demo shop cannot create an order
+     * and a demo driver cannot accept one, both above.
+     */
+    // #[Test]
+    // public function a_demo_operator_cannot_move_points(): void
+    // {
+    // // Admin routes are read-only for a demo account because the guard sits
+    // // on the route group, not on individual actions.
+    // $admin = User::factory()->admin()->create(['is_demo' => true]);
+    // $shop = Shop::factory()->withPoints(10)->create([
+    // 'user_id' => User::factory()->shop()->create()->id,
+    // ]);
+    //
+    // $this->actingAs($admin)
+    // ->post(route('admin.accounts.top-up', $shop), [
+    // 'points' => 500,
+    // 'reference' => 'FAKE',
+    // 'operator_password' => 'password',
+    // ])
+    // ->assertSessionHas('error');
+    //
+    // $this->assertSame(10, $shop->fresh()->point_balance);
+    // $this->assertDatabaseCount('point_transactions', 0);
+    // }
 
     #[Test]
     public function a_demo_account_can_always_sign_out(): void

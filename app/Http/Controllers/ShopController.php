@@ -8,6 +8,7 @@ use App\Models\OrderLog;
 use App\Models\PointTransaction;
 use App\Models\Shop;
 use App\Services\DeliveryCostCalculator;
+use App\Services\FreePointAllowance;
 use App\Services\InsufficientPointsException;
 use App\Services\PointsService;
 use Illuminate\Http\Request;
@@ -17,7 +18,10 @@ use Illuminate\Support\Facades\Hash;
 
 class ShopController extends Controller
 {
-    public function __construct(private readonly PointsService $points) {}
+    public function __construct(
+        private readonly PointsService $points,
+        private readonly FreePointAllowance $allowance,
+    ) {}
 
     /**
      * Show shop dashboard
@@ -51,17 +55,21 @@ class ShopController extends Controller
 
         $recentPointTransactions = $shop->pointTransactions()->take(5)->get();
 
-        return view('shop.dashboard', compact(
-            'shop',
-            'totalOrders',
-            'deliveredOrders',
-            'pendingOrders',
-            'cancelledOrders',
-            'totalEarnings',
-            'recentOrders',
-            'pointsSpent',
-            'recentPointTransactions'
-        ));
+        return view('shop.dashboard', [
+            ...compact(
+                'shop',
+                'totalOrders',
+                'deliveredOrders',
+                'pendingOrders',
+                'cancelledOrders',
+                'totalEarnings',
+                'recentOrders',
+                'pointsSpent',
+                'recentPointTransactions'
+            ),
+            'freeUsedToday' => $this->allowance->usedToday($shop),
+            'freeLimit' => $this->allowance->dailyLimit(),
+        ]);
     }
 
     /**
@@ -84,6 +92,8 @@ class ShopController extends Controller
             'pointsSpent' => abs((int) $shop->pointTransactions()->where('points', '<', 0)->sum('points')),
             'pointPrice' => (float) \App\Models\Setting::get('point_price_usd', 1.00),
             'lowBalanceThreshold' => (int) \App\Models\Setting::get('low_balance_threshold', 20),
+            'freeUsedToday' => $this->allowance->usedToday($shop),
+            'freeLimit' => $this->allowance->dailyLimit(),
         ]);
     }
 
@@ -144,12 +154,24 @@ class ShopController extends Controller
             return redirect()->route('shop.profile')->with('error', 'Please set your shop location first.');
         }
 
-        if (! $shop->canAfford(1)) {
-            return redirect()->route('shop.dashboard')
-                ->with('error', 'Your point balance is empty. Top up before creating an order.');
+        /*
+         * The form is open while the shop can pay for an order *somehow* —
+         * out of today's free allowance or out of bought points. Only a shop
+         * with neither is turned away.
+         */
+        if (! $this->allowance->hasFreeOrderToday($shop) && ! $shop->canAfford(PointsService::perOrder())) {
+            return redirect()->route('shop.dashboard')->with(
+                'error',
+                "You have used today's free orders and your point balance is empty. ".
+                'Top up, or create the order tomorrow when the free orders reset.'
+            );
         }
 
-        return view('shop.create-order', compact('shop'));
+        return view('shop.create-order', [
+            'shop' => $shop,
+            'freeRemaining' => $this->allowance->remainingToday($shop),
+            'freeLimit' => $this->allowance->dailyLimit(),
+        ]);
     }
 
     /**
@@ -195,19 +217,24 @@ class ShopController extends Controller
             return back()->withInput()->with('error', "Distance ({$distance} km) exceeds maximum range for {$validated['vehicle_type']} ({$maxDistance} km).");
         }
 
+        /*
+         * The delivery fee is still calculated and still stored on the order,
+         * but it is no longer what the shop is charged — the client pays it to
+         * the driver in cash. What the shop pays is one point per order, and
+         * the first `free_points_per_day` orders each day cost nothing at all.
+         */
         $deliveryCost = $calculator->calculate($validated['vehicle_type'], $distance);
-        $pointCost = PointsService::costOf($deliveryCost);
+        $pointCost = PointsService::perOrder();
 
-        // Fail before writing anything if the balance cannot cover the fee.
-        // The authoritative check is inside PointsService under a row lock;
-        // this one exists so the shop gets the numbers in the message.
-        if (! $shop->canAfford($pointCost)) {
+        // Fail before writing anything if neither the free allowance nor the
+        // balance can cover the order. The authoritative check is made again
+        // below under a row lock; this one exists so the shop gets the numbers
+        // in the message.
+        if (! $this->allowance->hasFreeOrderToday($shop) && ! $shop->canAfford($pointCost)) {
             return back()->withInput()->with('error', sprintf(
-                'This delivery costs %d point%s and you have %d. Top up %d more to create it.',
-                $pointCost,
-                $pointCost === 1 ? '' : 's',
-                $shop->point_balance,
-                $pointCost - $shop->point_balance
+                'You have used all %d free orders today and have no points left. '.
+                'Top up, or create this order tomorrow.',
+                $this->allowance->dailyLimit()
             ));
         }
 
@@ -234,9 +261,24 @@ class ShopController extends Controller
                 'status' => 'available',
             ]);
 
-            // Debit the delivery fee. Same transaction as the order, so an
-            // order never exists without its charge and vice versa.
-            $this->points->spend($shop, $pointCost, $order, $user);
+            /*
+             * Charge the order. Same transaction as the order itself, so an
+             * order never exists without its charge and vice versa.
+             *
+             * The lock is taken before the allowance is counted, and it is the
+             * same `shops` row `PointsService` locks — so two orders submitted
+             * at the same instant serialise here, and cannot both take the last
+             * free use or the last point.
+             */
+            Shop::where('id', $shop->id)->lockForUpdate()->firstOrFail();
+
+            $usedFreeOrder = $this->allowance->hasFreeOrderToday($shop);
+
+            if ($usedFreeOrder) {
+                $this->allowance->consume($shop, $order);
+            } else {
+                $this->points->spend($shop, $pointCost, $order, $user);
+            }
 
             // Log order creation
             OrderLog::create([
@@ -248,14 +290,22 @@ class ShopController extends Controller
 
             DB::commit();
 
-            return redirect()->route('shop.orders')->with('success', sprintf(
-                'Order created. %s km, delivery fee $%s, %d point%s used — %d left.',
-                $distance,
-                $deliveryCost,
-                $pointCost,
-                $pointCost === 1 ? '' : 's',
-                $shop->point_balance
-            ));
+            return redirect()->route('shop.orders')->with('success', $usedFreeOrder
+                ? sprintf(
+                    'Order created with a free order — %d of today\'s %d left. '.
+                    '%s km, and the client pays the driver $%s in cash.',
+                    $this->allowance->remainingToday($shop),
+                    $this->allowance->dailyLimit(),
+                    $distance,
+                    $deliveryCost
+                )
+                : sprintf(
+                    'Order created. One point used, %d left. '.
+                    '%s km, and the client pays the driver $%s in cash.',
+                    $shop->point_balance,
+                    $distance,
+                    $deliveryCost
+                ));
         } catch (InsufficientPointsException $e) {
             DB::rollBack();
 
@@ -355,20 +405,15 @@ class ShopController extends Controller
 
         $deliveryCost = $calculator->calculate($validated['vehicle_type'], $distance);
 
-        // Editing an order can move the delivery fee, so the charge has to move
-        // with it — the difference only, never a fresh full charge.
-        $previousPointCost = PointsService::costOf((float) $order->delivery_cost);
-        $pointCost = PointsService::costOf($deliveryCost);
-        $pointDelta = $pointCost - $previousPointCost;
-
-        if ($pointDelta > 0 && ! $shop->canAfford($pointDelta)) {
-            return back()->withInput()->with('error', sprintf(
-                'This change costs %d more point%s and you have %d. Top up before saving it.',
-                $pointDelta,
-                $pointDelta === 1 ? '' : 's',
-                $shop->point_balance
-            ));
-        }
+        /*
+         * Editing an order no longer changes what it cost.
+         *
+         * While a point was a dollar of delivery fee, moving the client pin
+         * moved the charge, and this method had to settle the difference. An
+         * order now costs one point however far it goes, so the charge made
+         * when it was created still stands — there is nothing to reconcile.
+         * The cash fee below does change, which is why it is recalculated.
+         */
 
         // Shop profit equals the order value
         $shopProfit = $validated['order_price'];
@@ -391,12 +436,6 @@ class ShopController extends Controller
                 'profit' => $shopProfit,
             ]);
 
-            if ($pointDelta > 0) {
-                $this->points->spend($shop, $pointDelta, $order, Auth::user());
-            } elseif ($pointDelta < 0) {
-                $this->points->refund($shop, abs($pointDelta), $order, Auth::user(), 'Delivery fee reduced on order #'.$order->id);
-            }
-
             OrderLog::create([
                 'order_id' => $order->id,
                 'changed_by' => Auth::id(),
@@ -406,19 +445,11 @@ class ShopController extends Controller
 
             DB::commit();
 
-            $pointNote = match (true) {
-                $pointDelta > 0 => sprintf(' %d more point%s used.', $pointDelta, $pointDelta === 1 ? '' : 's'),
-                $pointDelta < 0 => sprintf(' %d point%s returned.', abs($pointDelta), abs($pointDelta) === 1 ? '' : 's'),
-                default => '',
-            };
-
             return redirect()->route('shop.orders.show', $order->id)->with('success', sprintf(
-                'Order updated. %s km, delivery fee $%s.%s %d point%s left.',
+                'Order updated. %s km, and the client now pays the driver $%s in cash. '.
+                'The order still cost one point.',
                 $distance,
-                $deliveryCost,
-                $pointNote,
-                $shop->point_balance,
-                $shop->point_balance === 1 ? '' : 's'
+                $deliveryCost
             ));
         } catch (InsufficientPointsException $e) {
             DB::rollBack();
@@ -466,9 +497,16 @@ class ShopController extends Controller
 
             $order->update(['status' => 'cancelled']);
 
-            // The delivery never happened, so the fee goes back. refundableFor
-            // nets off anything already returned, so this cannot pay out twice.
-            $refund = $this->points->refundableFor($order);
+            /*
+             * The delivery never happened, so the order's cost goes back —
+             * which of the two ways depends on how it was paid for. A free
+             * order returns its use to today's allowance; a paid one returns
+             * its point. `refundableFor` nets off anything already returned,
+             * and `release` ignores a use that was already released, so neither
+             * can pay out twice.
+             */
+            $freeUseReturned = $this->allowance->release($order);
+            $refund = $freeUseReturned ? 0 : $this->points->refundableFor($order);
 
             if ($refund > 0) {
                 $this->points->refund($shop, $refund, $order, Auth::user(), 'Order #'.$order->id.' cancelled by shop');
@@ -486,9 +524,15 @@ class ShopController extends Controller
             // Broadcast event to all connected clients
             broadcast(new OrderCancelled($order));
 
-            return back()->with('success', $refund > 0
-                ? sprintf('Order cancelled and %d point%s returned.', $refund, $refund === 1 ? '' : 's')
-                : 'Order cancelled.');
+            return back()->with('success', match (true) {
+                $freeUseReturned => sprintf(
+                    'Order cancelled and the free order returned — %d of today\'s %d left.',
+                    $this->allowance->remainingToday($shop),
+                    $this->allowance->dailyLimit()
+                ),
+                $refund > 0 => sprintf('Order cancelled and %d point%s returned.', $refund, $refund === 1 ? '' : 's'),
+                default => 'Order cancelled.',
+            });
         } catch (\Exception $e) {
             DB::rollBack();
 

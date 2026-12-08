@@ -5,6 +5,7 @@
 @section('content')
 <x-ui.page-header title="My profile" sub="The operator account. There is only one." />
 
+{{--
 <form action="{{ route('admin.profile.update') }}" method="POST" class="flex flex-col gap-4 max-w-2xl">
     @csrf
 
@@ -54,4 +55,7 @@
         <x-ui.button icon="check">Save</x-ui.button>
     </div>
 </form>
+--}}
+
+<x-admin-readonly-note action="Editing the operator profile" route="admin.profile.update" />
 @endsection

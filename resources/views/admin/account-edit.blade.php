@@ -6,6 +6,7 @@
 <x-ui.page-header :title="'Edit '.$shop->shop_name"
                   sub="Correct what was typed wrong at registration. Every change is recorded with its old value." />
 
+{{--
 <form action="{{ route('admin.accounts.update', $shop) }}" method="POST" class="flex flex-col gap-4">
     @csrf
     @method('PUT')
@@ -60,4 +61,7 @@
         <x-ui.button :href="route('admin.accounts.show', $shop)" variant="ghost">Cancel</x-ui.button>
     </div>
 </form>
+--}}
+
+<x-admin-readonly-note action="Editing account details" route="admin.accounts.update" />
 @endsection

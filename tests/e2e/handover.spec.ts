@@ -21,7 +21,11 @@ test('an order goes from available to delivered through both confirmations', asy
     await page.getByLabel('Vehicle needed', { exact: true }).selectOption('bike');
     await pinNearShop(page);
     await page.getByRole('button', { name: 'Create the order' }).click();
-    await expect(page.getByText(/Order created\./)).toBeVisible();
+
+    // Matches both flashes: a free order out of the day's allowance, and one
+    // paid for with a point. Which it is depends on how many orders this run
+    // has already placed, and the handover is the same either way.
+    await expect(page.getByText(/Order created/)).toBeVisible();
 
     const orderNumber = await page.locator('td').filter({ hasText: /^#\d+$/ }).first().textContent();
     const orderId = orderNumber!.replace('#', '').trim();

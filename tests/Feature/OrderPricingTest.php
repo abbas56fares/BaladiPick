@@ -20,11 +20,15 @@ use Tests\TestCase;
  * Provenance matters here and is easy to get wrong: the live pricing keys
  * (`*_base_fee`, `*_rate_per_km`, `*_min_charge`, `*_max_distance` and
  * `fuel_adjustment`) are inserted by the **settings migration**.
- * `SettingsSeeder` writes a second, parallel set of keys — `*_base_cost`,
- * `*_per_km_cost`, `shop_profit_percentage`, `max_cancellation_count`,
- * `cooldown_duration_hours`, `app_timezone` — and **nothing in the codebase
- * reads any of them**. Reading the seeder alone gives entirely the wrong
- * picture of how an order is priced.
+ * `SettingsSeeder` creates nothing at all: it asserts that every key the
+ * application reads is present and throws if one is missing.
+ *
+ * It used to write a second, parallel set — `*_base_cost`, `*_per_km_cost`,
+ * `shop_profit_percentage`, `max_cancellation_count`, `cooldown_duration_hours`,
+ * `app_timezone` — that nothing in the codebase read, so reading the seeder
+ * alone gave entirely the wrong picture of how an order was priced. That set
+ * was removed, and `the_seeder_no_longer_writes_a_parallel_set_of_pricing_keys`
+ * below is what keeps it gone.
  */
 class OrderPricingTest extends TestCase
 {

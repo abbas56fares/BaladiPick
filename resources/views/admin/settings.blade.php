@@ -38,6 +38,7 @@
     </p>
 </div>
 
+{{--
 <form action="{{ route('admin.settings.update') }}" method="POST" class="flex flex-col gap-4">
     @csrf
     @method('PUT')
@@ -60,6 +61,9 @@
         <x-ui.button icon="check">Save the settings</x-ui.button>
     </div>
 </form>
+--}}
+
+<x-admin-readonly-note action="Changing prices and thresholds" route="admin.settings.update" />
 
 <x-ui.panel title="Recent changes" :count="$history->count()" flush>
     @if ($history->isEmpty())
