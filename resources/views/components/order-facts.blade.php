@@ -1,4 +1,4 @@
-@props(['order', 'showPoints' => false, 'charged' => null])
+@props(['order', 'showPoints' => false, 'charged' => null, 'wasFree' => null])
 
 {{-- The numbers on an order, laid out the same way everywhere they appear. --}}
 <dl class="grid grid-cols-2 sm:grid-cols-3 gap-4 text-sm">
@@ -21,6 +21,9 @@
     <div>
         <dt class="text-xs text-ink-3">Delivery fee</dt>
         <dd class="font-semibold tnum">${{ number_format((float) $order->delivery_cost, 2) }}</dd>
+        {{-- Stated everywhere the fee appears: it is cash between the client and
+             the driver, and never passes through the platform or the points. --}}
+        <dd class="text-xs text-ink-3">client pays the driver in cash</dd>
     </div>
 
     <div>
@@ -30,11 +33,20 @@
     </div>
 
     @if ($showPoints)
+        @php
+            // One point per order. `wasFree` is passed by the screens that have
+            // already looked it up; the rest ask, since it is one indexed row.
+            $free = $wasFree ?? app(\App\Services\FreePointAllowance::class)->wasFree($order);
+        @endphp
+
         <div>
-            <dt class="text-xs text-ink-3">Points charged</dt>
-            <dd class="font-semibold tnum">
-                {{ $charged ?? \App\Services\PointsService::costOf((float) $order->delivery_cost) }}
-            </dd>
+            <dt class="text-xs text-ink-3">Cost to you</dt>
+            @if ($free)
+                <dd class="font-semibold">Free order</dd>
+                <dd class="text-xs text-ink-3">from that day's allowance</dd>
+            @else
+                <dd class="font-semibold tnum">{{ $charged ?? \App\Services\PointsService::perOrder() }} point</dd>
+            @endif
         </div>
     @endif
 

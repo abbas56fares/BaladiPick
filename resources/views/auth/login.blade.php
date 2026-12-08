@@ -25,6 +25,8 @@
                 Keep me signed in on this device
             </label>
 
+            <x-turnstile />
+
             <x-ui.button>Sign in</x-ui.button>
         </form>
     </x-ui.panel>

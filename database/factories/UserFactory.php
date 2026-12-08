@@ -107,6 +107,28 @@ class UserFactory extends Factory
     /**
      * A driver locked out of accepting orders after repeated cancellations.
      */
+    /**
+     * A driver whose monthly fee is due in `$days`. Negative days put them
+     * past due without blocking them, which is the state the nightly
+     * `drivers:enforce-subscriptions` command is supposed to find.
+     */
+    public function subscriptionDueIn(int $days): static
+    {
+        return $this->state(fn () => [
+            'subscription_due_at' => now()->addDays($days),
+            'subscription_disabled_at' => null,
+        ]);
+    }
+
+    /** A driver already blocked for an unpaid fee. */
+    public function subscriptionBlocked(): static
+    {
+        return $this->state(fn () => [
+            'subscription_due_at' => now()->subDays(3),
+            'subscription_disabled_at' => now()->subDay(),
+        ]);
+    }
+
     public function onCooldown(int $minutes = 30): static
     {
         return $this->state(fn (array $attributes) => [

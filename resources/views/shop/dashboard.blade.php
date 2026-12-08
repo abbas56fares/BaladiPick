@@ -19,21 +19,39 @@
     </div>
 @endunless
 
-@if ($shop->point_balance <= 0)
+@php $freeLeft = max($freeLimit - $freeUsedToday, 0); @endphp
+
+{{-- Critical only when both ways of paying for an order are gone. A shop with
+     an empty balance can still trade on the day's free orders, so an empty
+     balance alone is a warning, not a stop. --}}
+@if ($shop->point_balance <= 0 && $freeLeft <= 0)
     <div class="flex items-start gap-2.5 px-4 py-3 rounded-panel border text-sm text-crit bg-crit-bg border-crit-line">
         <x-icon name="coins" class="size-4 mt-0.5 shrink-0" />
-        <p><span class="font-semibold">You have no points left.</span> Orders cost one point per dollar of delivery
-            fee, so nothing can be created until you top up. Contact the operator to buy points.</p>
+        <p><span class="font-semibold">No free orders left today and no points.</span> An order costs one
+            point once the day's {{ $freeLimit }} free orders are used, so nothing can be created until
+            midnight or until you top up. Contact the operator to buy points.</p>
+    </div>
+@elseif ($shop->point_balance <= 0)
+    <div class="flex items-start gap-2.5 px-4 py-3 rounded-panel border text-sm text-warn bg-warn-bg border-warn-line">
+        <x-icon name="coins" class="size-4 mt-0.5 shrink-0" />
+        <p><span class="font-semibold">You have no points left.</span> You can still create
+            {{ $freeLeft }} more {{ $freeLeft === 1 ? 'order' : 'orders' }} today on the free allowance.
+            Top up before it runs out.</p>
     </div>
 @elseif ($lowBalance)
     <div class="flex items-start gap-2.5 px-4 py-3 rounded-panel border text-sm text-warn bg-warn-bg border-warn-line">
         <x-icon name="coins" class="size-4 mt-0.5 shrink-0" />
-        <p>Only {{ $shop->point_balance }} points left — roughly
-            {{ max(1, (int) floor($shop->point_balance / 3)) }} more short deliveries. Top up before you run out.</p>
+        <p>Only {{ $shop->point_balance }} points left — one per order once the day's {{ $freeLimit }}
+            free orders are used. Top up before you run out.</p>
     </div>
 @endif
 
-<div class="grid gap-3 grid-cols-2 lg:grid-cols-4">
+{{-- Five tiles since the free allowance joined them: two up on a phone, three
+     on a tablet, all five on a desktop row. --}}
+<div class="grid gap-3 grid-cols-2 md:grid-cols-3 lg:grid-cols-5">
+    <x-ui.stat label="Free orders left today" :value="$freeLeft" icon="store"
+               :tone="$freeLeft > 0 ? 'good' : 'neutral'"
+               :sub="'of '.$freeLimit.' — not carried over'" />
     <x-ui.stat label="Points left" :value="$shop->point_balance" icon="coins"
                :tone="$shop->point_balance <= 0 ? 'crit' : ($lowBalance ? 'warn' : 'good')"
                :sub="$pointsSpent.' used so far'" />

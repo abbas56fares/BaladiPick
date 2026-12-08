@@ -26,7 +26,8 @@ class AdminSettingsController extends Controller
         'Car' => ['car_base_fee', 'car_rate_per_km', 'car_min_charge', 'car_max_distance'],
         'Pickup' => ['pickup_base_fee', 'pickup_rate_per_km', 'pickup_min_charge', 'pickup_max_distance'],
         'Across all vehicles' => ['fuel_adjustment'],
-        'Points' => ['point_price_usd', 'low_balance_threshold'],
+        'Points' => ['point_price_usd', 'low_balance_threshold', 'free_points_per_day'],
+        'Drivers' => ['driver_subscription_usd', 'driver_subscription_days'],
         'Operations' => ['stuck_available_minutes', 'stuck_in_transit_minutes', 'otp_lifetime_hours', 'max_cancellations_before_lockout'],
     ];
 
@@ -46,6 +47,10 @@ class AdminSettingsController extends Controller
         'fuel_adjustment' => 'required|numeric|min:0.1|max:5',
         'point_price_usd' => 'required|numeric|min:0.01|max:1000',
         'low_balance_threshold' => 'required|integer|min:0|max:10000',
+        // A free allowance of zero is legitimate — it turns the free tier off.
+        'free_points_per_day' => 'required|integer|min:0|max:1000',
+        'driver_subscription_usd' => 'required|numeric|min:0|max:10000',
+        'driver_subscription_days' => 'required|integer|min:1|max:365',
         'stuck_available_minutes' => 'required|integer|min:5|max:1440',
         'stuck_in_transit_minutes' => 'required|integer|min:5|max:1440',
         'otp_lifetime_hours' => 'required|integer|min:1|max:168',

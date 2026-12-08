@@ -50,9 +50,16 @@ class AppServiceProvider extends ServiceProvider
         // successful sign-in can clear the counter and the refusal can be a
         // field error rather than a 429 page.
 
-        // Registration uploads a 5 MB image and creates a row, so it is the
-        // most expensive anonymous request in the application.
+        // Registration mails a code and writes a pending row. The image and the
+        // `users` row both wait for step three, so this request is cheap now —
+        // the limit is here to stop someone using the application as a way to
+        // send mail to other people.
         RateLimiter::for('register', fn (Request $request) => Limit::perHour(5)->by($request->ip()));
+
+        // The registration code: six digits is a million possibilities, and the
+        // row gives up after five wrong guesses anyway. This stops someone
+        // churning through codes across many pending registrations at once.
+        RateLimiter::for('verify-code', fn (Request $request) => Limit::perMinute(6)->by($request->ip()));
 
         RateLimiter::for('demo', fn (Request $request) => Limit::perMinute(10)->by($request->ip()));
 

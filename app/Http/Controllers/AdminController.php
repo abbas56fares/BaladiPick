@@ -9,6 +9,7 @@ use App\Models\PointTransaction;
 use App\Models\Shop;
 use App\Models\User;
 use App\Services\AuditLogger;
+use App\Services\FreePointAllowance;
 use App\Services\OperationsSnapshot;
 use App\Services\PointsService;
 use Illuminate\Http\Request;
@@ -18,7 +19,10 @@ use Illuminate\Support\Facades\DB;
 
 class AdminController extends Controller
 {
-    public function __construct(private readonly PointsService $points) {}
+    public function __construct(
+        private readonly PointsService $points,
+        private readonly FreePointAllowance $allowance,
+    ) {}
 
     /**
      * The overview.
@@ -141,6 +145,11 @@ class AdminController extends Controller
             ? $request->boolean('refund')
             : true;
 
+        // A free order has no point to return; what goes back is the use, to
+        // the day it was taken from. The operator's refund decision applies the
+        // same way to both.
+        $wasFreeOrder = $this->allowance->wasFree($order);
+
         DB::beginTransaction();
 
         try {
@@ -148,6 +157,11 @@ class AdminController extends Controller
             $order->update(['status' => 'cancelled']);
 
             $refunded = 0;
+            $freeUseReturned = false;
+
+            if ($shouldRefund && $wasFreeOrder) {
+                $freeUseReturned = $this->allowance->release($order);
+            }
 
             if ($shouldRefund && $refundable > 0) {
                 $this->points->refund(
@@ -170,13 +184,16 @@ class AdminController extends Controller
             AuditLogger::record('order.cancel', $order, [
                 'status' => ['from' => $previousStatus, 'to' => 'cancelled'],
                 'points_refunded' => ['from' => 0, 'to' => $refunded],
+                'free_order_returned' => ['from' => false, 'to' => $freeUseReturned],
             ], $validated['reason']);
 
             DB::commit();
 
-            return back()->with('success', $refunded > 0
-                ? sprintf('Order cancelled and %d point%s returned to %s.', $refunded, $refunded === 1 ? '' : 's', $order->shop->shop_name)
-                : 'Order cancelled. No points were returned.');
+            return back()->with('success', match (true) {
+                $freeUseReturned => sprintf('Order cancelled and the free order returned to %s.', $order->shop->shop_name),
+                $refunded > 0 => sprintf('Order cancelled and %d point%s returned to %s.', $refunded, $refunded === 1 ? '' : 's', $order->shop->shop_name),
+                default => 'Order cancelled. Nothing was returned.',
+            });
         } catch (\Exception $e) {
             DB::rollBack();
             report($e);

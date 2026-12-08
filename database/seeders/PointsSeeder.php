@@ -39,7 +39,7 @@ class PointsSeeder extends Seeder
             // Charge the seeded orders so the ledger lines up with the orders
             // that already exist.
             $shop->orders()->whereDoesntHave('pointTransactions')->get()->each(function (Order $order) use ($points, $shop) {
-                $cost = PointsService::costOf((float) $order->delivery_cost);
+                $cost = PointsService::perOrder();
 
                 if ($cost > 0 && $shop->canAfford($cost)) {
                     $points->spend($shop, $cost, $order, $shop->user);

@@ -6,6 +6,7 @@
 <x-ui.page-header :title="'Edit '.$driver->name"
                   sub="Every change is recorded with its old value." />
 
+{{--
 <form action="{{ route('admin.drivers.update', $driver) }}" method="POST" class="flex flex-col gap-4 max-w-2xl">
     @csrf
     @method('PUT')
@@ -46,4 +47,7 @@
         <x-ui.button :href="route('admin.drivers.show', $driver)" variant="ghost">Cancel</x-ui.button>
     </div>
 </form>
+--}}
+
+<x-admin-readonly-note action="Editing driver details" route="admin.drivers.update" />
 @endsection

@@ -34,6 +34,10 @@ class SettingsSeeder extends Seeder
             'point_price_usd', 'low_balance_threshold',
             'stuck_available_minutes', 'stuck_in_transit_minutes',
             'otp_lifetime_hours', 'max_cancellations_before_lockout',
+            // What an order costs and what a driver pays — read by
+            // FreePointAllowance and DriverSubscription.
+            'free_points_per_day',
+            'driver_subscription_usd', 'driver_subscription_days',
         ];
 
         $present = Setting::whereIn('key', $required)->pluck('key')->all();

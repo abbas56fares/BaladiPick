@@ -1,7 +1,9 @@
 import { expect, type Page } from '@playwright/test';
 
 /**
- * The seeded accounts, from DatabaseSeeder. Everything shares one password.
+ * The accounts `E2ESeeder` creates. Everything shares one password.
+ *
+ * The default `DatabaseSeeder` does not create these — see tests/e2e/global-setup.ts.
  */
 export const accounts = {
     admin: { email: 'admin@baladipick.com', password: 'password123' },

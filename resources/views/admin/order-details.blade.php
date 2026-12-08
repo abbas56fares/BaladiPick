@@ -130,6 +130,7 @@
 
         @if (! in_array($order->status, ['delivered', 'cancelled'], true))
             <x-ui.panel title="Cancel this order">
+                {{--
                 <form action="{{ route('admin.orders.cancel', $order->id) }}" method="POST" class="flex flex-col gap-4">
                     @csrf
 
@@ -158,6 +159,7 @@
 
                     <x-ui.button variant="danger" icon="x">Cancel the order</x-ui.button>
                 </form>
+                --}}
             </x-ui.panel>
         @endif
     </div>

@@ -117,6 +117,15 @@
         @endif
 
         @yield('content')
+
+        {{-- The agreement people accepted when they registered, reachable from
+             every screen rather than only from the registration form. --}}
+        <footer class="mt-2 pt-4 border-t border-line flex flex-wrap items-center gap-x-4 gap-y-1
+                       text-xs text-ink-3">
+            <span>BaladiPick</span>
+            <a href="{{ route('terms') }}" class="font-semibold hover:text-ink">Terms of service</a>
+            <a href="{{ route('privacy') }}" class="font-semibold hover:text-ink">Privacy policy</a>
+        </footer>
     </main>
 </div>
 

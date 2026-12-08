@@ -24,6 +24,7 @@
 <div class="grid gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:items-start">
     <div class="flex flex-col gap-4">
         <x-ui.panel title="Move points">
+            {{--
             <div class="flex flex-wrap gap-2">
                 <x-ui.dialog id="top-up" title="Top up {{ $shop->shop_name }}" trigger="Top up" trigger-variant="primary"
                              trigger-icon="plus" trigger-size="md">
@@ -86,6 +87,9 @@
                     </form>
                 </x-ui.dialog>
             </div>
+            --}}
+
+            <x-admin-readonly-note action="Moving points" route="admin.accounts.top-up / admin.accounts.adjust" />
         </x-ui.panel>
 
         <x-ui.panel title="Recent point movements" flush>
@@ -209,6 +213,7 @@
         </x-ui.panel>
 
         <x-ui.panel title="Actions">
+            {{--
             <div class="flex flex-col gap-2">
                 @if ($shop->is_verified)
                     <x-ui.dialog id="disable" title="Disable {{ $shop->shop_name }}" trigger="Disable the account"
@@ -269,6 +274,10 @@
                     </form>
                 </x-ui.dialog>
             </div>
+            --}}
+
+            <x-admin-readonly-note action="Verifying, disabling, messaging and closing an account"
+                                   route="admin.accounts.*" />
         </x-ui.panel>
     </div>
 </div>

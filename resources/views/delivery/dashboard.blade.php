@@ -19,6 +19,29 @@
     </div>
 @endunless
 
+{{-- An unpaid fee blocks new work the same way a cooldown does, so it is said
+     in the same place and with the same weight. It does not affect verification
+     — paying restores the account on its own. --}}
+@if ($subscriptionBlocked)
+    <div class="flex items-start gap-2.5 px-4 py-3 rounded-panel border text-sm text-crit bg-crit-bg border-crit-line">
+        <x-icon name="receipt" class="size-4 mt-0.5 shrink-0" />
+        <p>
+            <span class="font-semibold">Your ${{ number_format($monthlyFee, 2) }} monthly fee is unpaid, so you
+                cannot accept new orders.</span>
+            Finish anything you are already carrying. Pay the operator and your account is restored
+            immediately — your verification is not affected.
+            <a href="{{ route('delivery.earnings') }}" class="font-semibold text-crit underline">See the details</a>.
+        </p>
+    </div>
+@elseif ($subscriptionDaysLeft !== null && $subscriptionDaysLeft <= 7)
+    <div class="flex items-start gap-2.5 px-4 py-3 rounded-panel border text-sm text-warn bg-warn-bg border-warn-line">
+        <x-icon name="receipt" class="size-4 mt-0.5 shrink-0" />
+        <p>Your ${{ number_format($monthlyFee, 2) }} monthly fee is due
+            {{ $subscriptionDaysLeft === 0 ? 'today' : 'in '.$subscriptionDaysLeft.' '.($subscriptionDaysLeft === 1 ? 'day' : 'days') }}
+            ({{ $subscriptionDueAt->format('j M Y') }}). Pay the operator to keep accepting orders.</p>
+    </div>
+@endif
+
 @if ($user->isOnCooldown())
     <div class="flex items-start gap-2.5 px-4 py-3 rounded-panel border text-sm text-crit bg-crit-bg border-crit-line">
         <x-icon name="clock" class="size-4 mt-0.5 shrink-0" />

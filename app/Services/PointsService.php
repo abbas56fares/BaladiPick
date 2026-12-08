@@ -20,13 +20,23 @@ use RuntimeException;
 class PointsService
 {
     /**
-     * Points a given delivery fee costs. One point is one dollar of delivery
-     * fee; part-dollars round up, which is deliberate and must be stated to
-     * shops rather than hidden.
+     * What one order costs, whatever it is worth.
+     *
+     * A point used to be a dollar of delivery fee, so a long delivery cost more
+     * points than a short one. It no longer is: the delivery fee is cash the
+     * client hands the driver and never passes through the platform, so there
+     * is nothing for a point to be a dollar *of*. A point is now simply the
+     * right to place an order, and every order costs exactly one — which is
+     * also the only pricing a shop owner can work out in their head.
+     *
+     * Shops get `free_points_per_day` orders a day before this is charged at
+     * all; see App\Services\FreePointAllowance.
      */
-    public static function costOf(float $deliveryCost): int
+    public const POINTS_PER_ORDER = 1;
+
+    public static function perOrder(): int
     {
-        return (int) ceil($deliveryCost);
+        return self::POINTS_PER_ORDER;
     }
 
     /** Credit points after an external payment. */

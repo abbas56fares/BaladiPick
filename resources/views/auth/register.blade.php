@@ -39,9 +39,10 @@
 @endphp
 
 <div class="mx-auto w-full max-w-2xl flex flex-col gap-4">
-    <x-ui.page-header title="Register" sub="Shops and drivers register here. The operator verifies your account before you can trade." />
+    <x-ui.page-header title="Register"
+                      sub="Step 1 of 3. We email you a code to confirm the address, then ask for your ID." />
 
-    <form action="{{ route('register') }}" method="POST" enctype="multipart/form-data" class="flex flex-col gap-4">
+    <form action="{{ route('register') }}" method="POST" class="flex flex-col gap-4">
         @csrf
 
         <x-ui.panel title="About you">
@@ -98,17 +99,6 @@
             </div>
         </x-ui.panel>
 
-        <x-ui.panel title="Identity document">
-            <x-ui.field label="A photo of your ID" name="id_document" required
-                        hint="JPEG, PNG or WebP, up to 4 MB. Only you and the operator can ever see this file.">
-                <input type="file" name="id_document" id="id_document" required
-                       accept="image/jpeg,image/png,image/webp"
-                       class="w-full text-sm text-ink-2 border border-line rounded-control p-2.5
-                              file:me-3 file:rounded-control file:border-0 file:bg-brand file:text-brand-ink
-                              file:px-3 file:py-2 file:text-sm file:font-semibold">
-            </x-ui.field>
-        </x-ui.panel>
-
         <x-ui.panel title="Password">
             <div class="grid gap-4 sm:grid-cols-2">
                 <x-ui.field label="Password" name="password" required hint="At least 8 characters.">
@@ -121,8 +111,34 @@
             </div>
         </x-ui.panel>
 
+        <x-ui.panel title="Before we send the code">
+            <div class="flex flex-col gap-4">
+                <x-ui.field name="terms">
+                    <label class="flex items-start gap-2.5 text-sm text-ink-2">
+                        <input type="checkbox" name="terms" value="1" required @checked(old('terms'))
+                               class="mt-0.5 size-4 shrink-0 rounded border-line text-brand focus:ring-brand">
+                        <span>
+                            I agree to the
+                            <a href="{{ route('terms') }}" target="_blank" rel="noopener"
+                               class="font-semibold text-brand">terms of service</a>
+                            and the
+                            <a href="{{ route('privacy') }}" target="_blank" rel="noopener"
+                               class="font-semibold text-brand">privacy policy</a>.
+                        </span>
+                    </label>
+                </x-ui.field>
+
+                <x-turnstile />
+
+                <p class="text-xs text-ink-3">
+                    Nothing is saved as an account yet. We hold these details only until the code is
+                    confirmed, and delete them if it never is.
+                </p>
+            </div>
+        </x-ui.panel>
+
         <div class="flex flex-wrap items-center gap-3">
-            <x-ui.button>Create my account</x-ui.button>
+            <x-ui.button>Email me a code</x-ui.button>
             <p class="text-sm text-ink-2">
                 Already registered? <a href="{{ route('login') }}" class="font-semibold text-brand">Sign in</a>
             </p>

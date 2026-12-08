@@ -77,6 +77,9 @@ class User extends Authenticatable
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
             'verified' => 'boolean',
+            'terms_accepted_at' => 'datetime',
+            'subscription_due_at' => 'datetime',
+            'subscription_disabled_at' => 'datetime',
             'is_demo' => 'boolean',
             'cooldown_all_until' => 'datetime',
             'latitude' => 'decimal:8',
@@ -174,6 +177,25 @@ class User extends Authenticatable
         $limit = (int) Setting::get('max_cancellations_before_lockout', 5);
 
         return $this->isDelivery() && (int) $this->cancellation_count >= $limit;
+    }
+
+    /**
+     * The monthly fees this driver has paid.
+     */
+    public function driverSubscriptions()
+    {
+        return $this->hasMany(DriverSubscription::class)->latest('period_end');
+    }
+
+    /**
+     * True when an unpaid monthly fee is stopping this driver working.
+     *
+     * Separate from `verified`, which means the operator has seen their
+     * identity document — a late payment should not undo that.
+     */
+    public function subscriptionBlocked(): bool
+    {
+        return $this->subscription_disabled_at !== null;
     }
 
     public function isDemo(): bool

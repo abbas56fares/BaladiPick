@@ -9,6 +9,19 @@
     </x-slot:actions>
 </x-ui.page-header>
 
+{{-- An unpaid monthly fee is its own block, separate from verification: the
+     identity document is still approved, the driver simply owes money. --}}
+@if ($driver->subscriptionBlocked())
+    <div class="flex items-start gap-2.5 px-4 py-3 rounded-panel border text-sm text-crit bg-crit-bg border-crit-line">
+        <x-icon name="receipt" class="size-4 mt-0.5 shrink-0" />
+        <p>
+            <span class="font-semibold">Blocked since
+                {{ $driver->subscription_disabled_at->format('j M Y') }} — monthly fee unpaid.</span>
+            Cannot accept new orders. Still verified; recording a payment restores the account on its own.
+        </p>
+    </div>
+@endif
+
 @if ($driver->isOnCooldown())
     <div class="flex items-start gap-2.5 px-4 py-3 rounded-panel border text-sm text-crit bg-crit-bg border-crit-line">
         <x-icon name="clock" class="size-4 mt-0.5 shrink-0" />
@@ -19,14 +32,19 @@
     </div>
 @endif
 
-<div class="grid gap-3 grid-cols-2 lg:grid-cols-4">
-    <x-ui.stat label="Fees earned" :value="'$'.number_format($feesEarned, 2)" icon="wallet" tone="good"
-               sub="all time, before payouts" />
+<div class="grid gap-3 grid-cols-2 md:grid-cols-3 lg:grid-cols-5">
+    <x-ui.stat label="Fees collected" :value="'$'.number_format($feesEarned, 2)" icon="wallet" tone="good"
+               sub="cash, taken from clients" />
     <x-ui.stat label="Delivered" :value="$driver->deliveryOrders()->where('status', 'delivered')->count()" icon="check" />
     <x-ui.stat label="Cancellations" :value="$driver->cancellation_count ?? 0" icon="flag"
                :tone="($driver->cancellation_count ?? 0) > 2 ? 'warn' : 'neutral'" />
-    <x-ui.stat label="Paid out" :value="'$'.number_format((float) $driver->payouts()->whereNotNull('paid_at')->sum('amount'), 2)"
-               icon="receipt" :sub="$payouts->count().' payout(s)'" />
+    <x-ui.stat label="Fee due" :value="$driver->subscription_due_at?->format('j M Y') ?? '—'" icon="receipt"
+               :tone="$driver->subscriptionBlocked() ? 'crit' : (($subscriptionDaysLeft !== null && $subscriptionDaysLeft <= 7) ? 'warn' : 'neutral')"
+               :sub="$driver->subscription_due_at
+                   ? '$'.number_format($monthlyFee, 2).' a month'
+                   : 'starts when verified'" />
+    <x-ui.stat label="Fees paid" :value="'$'.number_format($subscriptionsPaid, 2)" icon="check"
+               :sub="$subscriptionHistory->count().' month(s) recorded'" />
 </div>
 
 <div class="grid gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:items-start">
@@ -64,7 +82,37 @@
             @endif
         </x-ui.panel>
 
-        <x-ui.panel title="Payouts" flush>
+        <x-ui.panel title="Monthly fees" :count="$subscriptionHistory->count().' recorded'" flush>
+            @if ($subscriptionHistory->isEmpty())
+                <x-ui.empty icon="receipt" title="No monthly fee recorded"
+                            body="Each $10 month received is listed here with the period it covered." />
+            @else
+                <x-ui.scroll>
+                    <table class="w-full text-sm">
+                        <thead class="bg-ground">
+                            <tr class="text-[10.5px] font-semibold uppercase tracking-[0.1em] text-ink-3">
+                                <th class="px-4 py-3 text-start">Period covered</th>
+                                <th class="px-4 py-3 text-end">Amount</th>
+                                <th class="px-4 py-3 text-start">Reference</th>
+                                <th class="px-4 py-3 text-start">Recorded by</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-line">
+                            @foreach ($subscriptionHistory as $period)
+                                <tr>
+                                    <td class="px-4 py-3 whitespace-nowrap tnum">{{ $period->periodLabel() }}</td>
+                                    <td class="px-4 py-3 text-end tnum">${{ number_format((float) $period->amount, 2) }}</td>
+                                    <td class="px-4 py-3 text-ink-2">{{ $period->reference ?? '—' }}</td>
+                                    <td class="px-4 py-3 text-ink-2">{{ $period->recordedBy?->name ?? 'system' }}</td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </x-ui.scroll>
+            @endif
+        </x-ui.panel>
+
+        <x-ui.panel title="Past payouts" flush>
             <x-slot:actions>
                 <x-ui.button :href="route('admin.payouts')" variant="quiet" size="sm">Payout screen</x-ui.button>
             </x-slot:actions>
@@ -130,6 +178,7 @@
         </x-ui.panel>
 
         <x-ui.panel title="Actions">
+            {{--
             <div class="flex flex-col gap-2">
                 @if ($driver->verified)
                     <x-ui.dialog id="disable-driver" title="Disable {{ $driver->name }}" trigger="Disable the driver"
@@ -194,6 +243,10 @@
                     <x-ui.button variant="ghost" icon="key" class="w-full">Reset their password</x-ui.button>
                 </form>
             </div>
+            --}}
+
+            <x-admin-readonly-note action="Verifying, disabling, messaging a driver and releasing a cooldown"
+                                   route="admin.drivers.*" />
         </x-ui.panel>
     </div>
 </div>

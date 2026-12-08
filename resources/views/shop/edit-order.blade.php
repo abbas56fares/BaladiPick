@@ -57,7 +57,7 @@
                 </div>
             </x-ui.panel>
 
-            <x-ui.panel title="Current charge">
+            <x-ui.panel title="This order">
                 <dl class="grid grid-cols-2 gap-3 text-sm">
                     <div>
                         <dt class="text-xs text-ink-3">Distance</dt>
@@ -66,10 +66,12 @@
                     <div>
                         <dt class="text-xs text-ink-3">Delivery fee</dt>
                         <dd class="font-bold tnum">${{ number_format((float) $order->delivery_cost, 2) }}</dd>
+                        <dd class="text-xs text-ink-3">client pays the driver</dd>
                     </div>
                     <div>
-                        <dt class="text-xs text-ink-3">Points charged</dt>
-                        <dd class="font-bold tnum">{{ \App\Services\PointsService::costOf((float) $order->delivery_cost) }}</dd>
+                        <dt class="text-xs text-ink-3">Cost to you</dt>
+                        <dd class="font-bold tnum">{{ \App\Services\PointsService::perOrder() }} point</dd>
+                        <dd class="text-xs text-ink-3">editing does not change it</dd>
                     </div>
                     <div>
                         <dt class="text-xs text-ink-3">Your balance</dt>

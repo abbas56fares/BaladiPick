@@ -6,6 +6,7 @@ use App\Models\Notification;
 use App\Models\Shop;
 use App\Models\User;
 use App\Services\AuditLogger;
+use App\Services\DriverSubscriptionService;
 use App\Services\OperationsSnapshot;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -23,6 +24,8 @@ use Illuminate\Support\Str;
  */
 class AdminAccountsController extends Controller
 {
+    public function __construct(private readonly DriverSubscriptionService $subscriptions) {}
+
     /**
      * Shops, with balances. Replaces the old shops list, which showed
      * verification state and nothing about money.
@@ -283,8 +286,13 @@ class AdminAccountsController extends Controller
         return view('admin.driver-details', [
             'driver' => $user,
             'orders' => $user->deliveryOrders()->with('shop')->latest()->take(10)->get(),
+            // Fees the driver collected in cash from clients, not money owed.
             'feesEarned' => (float) $user->deliveryOrders()->where('status', 'delivered')->sum('delivery_cost'),
             'payouts' => $user->payouts()->take(5)->get(),
+            'monthlyFee' => $this->subscriptions->monthlyFee(),
+            'subscriptionDaysLeft' => $this->subscriptions->daysUntilDue($user),
+            'subscriptionsPaid' => $this->subscriptions->totalPaid($user),
+            'subscriptionHistory' => $this->subscriptions->history($user),
         ]);
     }
 
@@ -323,9 +331,68 @@ class AdminAccountsController extends Controller
         abort_unless($user->isDelivery(), 404);
 
         $user->update(['verified' => true]);
-        AuditLogger::record('driver.verify', $user, ['verified' => ['from' => false, 'to' => true]]);
 
-        return back()->with('success', $user->name.' is verified and can accept orders.');
+        /*
+         * Verification is what starts the monthly fee, not registration: the
+         * wait for an operator to look at an identity document is not something
+         * a driver should pay for, and this is the moment they can first earn.
+         * `start()` is idempotent, so a second click cannot grant a second free
+         * month.
+         */
+        $this->subscriptions->start($user);
+
+        AuditLogger::record('driver.verify', $user, [
+            'verified' => ['from' => false, 'to' => true],
+            'subscription_due_at' => ['from' => null, 'to' => $user->subscription_due_at?->toDateTimeString()],
+        ]);
+
+        return back()->with('success', sprintf(
+            '%s is verified and can accept orders. The first $%s fee is due %s.',
+            $user->name,
+            number_format($this->subscriptions->monthlyFee(), 2),
+            $user->subscription_due_at?->format('j M Y') ?? 'once set'
+        ));
+    }
+
+    /**
+     * Record a monthly fee received from a driver.
+     *
+     * The money arrives outside the application — the operator is handed it, or
+     * receives a transfer — so this is the operator writing down what happened,
+     * in the same shape as a manual point top-up. Paying also lifts the block,
+     * without re-checking the identity document.
+     */
+    public function recordSubscriptionPayment(Request $request, User $user)
+    {
+        abort_unless($user->isDelivery(), 404);
+
+        $validated = $request->validate([
+            'reference' => 'required|string|max:120',
+            'note' => 'nullable|string|max:255',
+        ]);
+
+        $wasBlocked = $user->subscriptionBlocked();
+
+        $subscription = $this->subscriptions->recordPayment(
+            $user,
+            Auth::user(),
+            $validated['reference'],
+            $validated['note'] ?? null
+        );
+
+        AuditLogger::record('driver.subscription_paid', $user, [
+            'period' => ['from' => null, 'to' => $subscription->periodLabel()],
+            'amount' => ['from' => null, 'to' => (float) $subscription->amount],
+            'subscription_disabled_at' => ['from' => $wasBlocked, 'to' => false],
+        ], $validated['reference']);
+
+        return back()->with('success', sprintf(
+            '$%s recorded for %s. Covered to %s%s',
+            number_format((float) $subscription->amount, 2),
+            $user->name,
+            $subscription->period_end->format('j M Y'),
+            $wasBlocked ? ', and the account can accept orders again.' : '.'
+        ));
     }
 
     public function disableDriver(Request $request, User $user)
