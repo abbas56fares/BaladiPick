@@ -151,9 +151,13 @@ test.describe('the operator', () => {
         /*
          * No longer asserts a specific entry. The top-up spec above used to run
          * first and write one, and with the operator actions commented out
-         * nothing in this run writes to the log — so what is checked is that
-         * the screen renders and the table is there to be read.
+         * nothing in this run writes to the log — and no seeder writes one
+         * either, so on a clean seed the screen legitimately renders its empty
+         * state. Either branch is a pass: the table once the write routes are
+         * uncommented, the empty state until then.
          */
-        await expect(page.locator('table, [data-empty]').first()).toBeVisible();
+        await expect(
+            page.locator('table').or(page.getByText('Nothing recorded yet')).first(),
+        ).toBeVisible();
     });
 });
